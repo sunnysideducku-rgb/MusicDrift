@@ -659,7 +659,7 @@ async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
     const liveCard = makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []);
     if (isDuplicateSong(liveCard, seenCards)) continue;
     seenCards.push(liveCard);
-    out.push({ edgeLabel: `⚡ ${artistClean} 다른 인기곡`, edgeClass: 'jp', card: liveCard });
+    out.push({ edgeLabel: `⚡ ${artistClean}\n다른 인기곡`, edgeClass: 'jp', card: liveCard });
     break;
   }
 
@@ -670,7 +670,7 @@ async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
       if (isDuplicateSong(liveCard, seenCards)) continue;
       seenCards.push(liveCard);
       const rName = picks[idx]?.name || tr.artist?.name || '연관 아티스트';
-      out.push({ edgeLabel: `⚡ 유사 아티스트 · ${rName}`, edgeClass: 'mint', card: liveCard });
+      out.push({ edgeLabel: `⚡ 유사 아티스트\n${rName}`, edgeClass: 'mint', card: liveCard });
       break;
     }
   });
@@ -1359,7 +1359,7 @@ document.getElementById('stripNextBtn').addEventListener('click', () => {
 // =========================================================================
 const CARD_W = 296;
 const CARD_H = 204;
-const GAP_X = 196;
+const GAP_X = 212;
 const OFFSET_FROM_SPINE = 158;
 
 function measureSubtreeHeight(card, visited = new Set()) {
@@ -1857,7 +1857,7 @@ function focusOnCard(card, side = 'right') {
     desiredScale = Math.min(desiredScale, Math.max(0.84, (usableH - 12) / (openBranches.length * 228)));
   }
   const targetScale = wasFocused ? desiredScale : Math.max(state.scale, desiredScale);
-  const shiftX = hasOpenBranches ? (side === 'right' ? 246 : -246) : 0;
+  const shiftX = hasOpenBranches ? (side === 'right' ? 254 : -254) : 0;
   const rightSafe = getYtRightSafe();
   smoothPanToWorldPoint(info.x + CARD_W / 2 + shiftX, info.y + CARD_H / 2, targetScale, rightSafe);
 }
