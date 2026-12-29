@@ -374,6 +374,39 @@ async function main() {
     }
   }));
 
+  // 4) Auto-assign rich clickable #hashtags to EVERY song in catalog (preserving curated tags!)
+  const SHORTS_RE = /(愛♡スクリ|スクリ～ム|나니가 스키|bling-bang|otonoke|オトノケ|はいよろこんで|night dancer|apt\.|supernova|고민중독|밤양갱|아무노래|plastic love|stay with me|恋愛サーキュレーション|可愛くてごめん|overdose|シカ色|わたしの一番かわいい|アイドル|idol|死ぬのがいいわ|うっせぇわ|サインはb|うまぴょい|もってけ|青い珊瑚礁|ditto|magnetic|love attack)/i;
+  const SEIYUU_RE = /(aiscream|러브라이브|μ's|우마무스메|하나자와|花澤|히라노|平野|방과후|放課後|결속밴드|結束バンド|사카모토 마아야|坂本真綾|미나세|水瀬|하야미 사오리|早見沙織|성우|b코마치|b小町|사슴부|らきすた|스즈미야 하루히|케이온)/i;
+  const SINGALONG_RE = /(サムライハート|オレンジ|가시|나는 나비|말 달리자|怪獣の花唄|한 페이지|welcome to the show|happy|endless rain|心臓を捧げよ|紅蓮の弓矢|butter-fly|残酷な天使|we are|ウィーアー|go!!!|第ゼロ感|snow halation|うまぴょい|캔디|candy|fantastic baby|벚꽃 엔딩|사건의 지평선|drowning)/i;
+
+  function computeAutoTags(t) {
+    const set = new Set(Array.isArray(t.tags) ? t.tags : []);
+    const hay = `${t.title || ''} ${t.artist || ''} ${t.note || ''}`;
+
+    if (SHORTS_RE.test(hay)) set.add('#숏츠유행');
+    if (SEIYUU_RE.test(hay)) set.add('#성우노래');
+    if (SINGALONG_RE.test(hay)) set.add('#떼창근본');
+
+    if (t.macro === 'anime' || t.genreGroup === 'anierock') set.add('#애니OP·ED');
+    if (t.macro === 'jband' || t.genreGroup === 'guitarrock' || t.genreGroup === 'visualrock') set.add('#일본밴드');
+    if (t.genreGroup === 'gg') set.add('#걸그룹');
+    if (t.genreGroup === 'bg') set.add('#보이그룹');
+    if (t.genreGroup === 'kband') set.add('#K-청춘밴드');
+    if (t.genreGroup === 'noraebang') set.add('#노래방18번');
+    if (t.genreGroup === 'ballad') set.add('#감성발라드');
+    if (t.genreGroup === 'citypop') set.add('#새벽드라이브');
+    if (t.genreGroup === 'vocaloid') set.add('#보컬로이드');
+    if (t.genreGroup === 'cyworld') set.add('#싸이월드감성');
+    if (t.genreGroup === 'indie') set.add('#인디감성');
+    if (t.genreGroup === 'hiphop') set.add('#힙합·그루브');
+    if (t.year <= 1999) set.add('#90s레트로');
+    if (t.isChartTop && set.size < 3) set.add('#차트상위');
+
+    return Array.from(set).slice(0, 4);
+  }
+
+  catalog.forEach(t => { t.tags = computeAutoTags(t); });
+
   // Sort: newest year -> newest month -> curated first -> chart toppers first
   catalog.sort((a, b) =>
     (b.year - a.year) ||

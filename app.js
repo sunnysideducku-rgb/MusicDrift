@@ -73,6 +73,7 @@ const state = {
   expandedIds: new Set(),
   dynamicBranches: {},
   dynamicOffsets: {},
+  tagBoosts: {},                    // '#성우노래' -> weight (boosts matching tracks across board!)
   loadingBranchIds: new Set(),
   customBranches: {},
   playingCardId: null,
@@ -100,6 +101,7 @@ const edgeLabelsLayer = document.getElementById('edgeLabelsLayer');
 const nodesLayer = document.getElementById('nodesLayer');
 const jumpYearInput = document.getElementById('jumpYearInput');
 const toastEl = document.getElementById('toast');
+const boostBar = document.getElementById('boostBar');
 const fileBanner = document.getElementById('fileBanner');
 if (window.location.protocol === 'file:') fileBanner.classList.add('show');
 
@@ -462,8 +464,198 @@ function getYouTubeUrl(card) {
 }
 
 // =========================================================================
-// 4. INFINITE SIDEWAYS MULTI-DEPTH BRANCHING (1단계 -> 2단계 -> 3단계 ... ∞)
+// 4. CLICKABLE #TAG BRANCHING + TASTE BOOST + LIVE ON-DEMAND DEEZER GRAPH
 // =========================================================================
+const TAG_LIVE_QUERIES = {
+  '#숏츠유행': ['AiScReam', 'FRUITS ZIPPER', 'CUTIE STREET', 'natori Overdose', 'Creepy Nuts', 'imase'],
+  '#성우노래': ['Love Live', '花澤香菜', '水瀬いのり', '結束バンド', '早見沙織', '坂本真綾', 'ウマ娘'],
+  '#애니OP·ED': ['LiSA anime', 'Aimer anime', 'FLOW', 'Linked Horizon', 'Eve', 'UNISON SQUARE GARDEN'],
+  '#일본밴드': ['Official HIGE DANdism', 'King Gnu', 'Mrs GREEN APPLE', 'ONE OK ROCK', 'Vaundy', 'RADWIMPS', 'SPYAIR'],
+  '#떼창근본': ['SPYAIR', 'ONE OK ROCK', 'DAY6', 'YB', 'Mrs GREEN APPLE', 'Vaundy'],
+  '#노래방18번': ['Park Hyo Shin', 'Buzz', 'SG WANNABE', 'YOUNHA', 'Yuuri', 'back number'],
+  '#새벽드라이브': ['Mariya Takeuchi', 'Miki Matsubara', 'Anri', 'Fujii Kaze', 'YUKIKA', 'Tatsuro Yamashita'],
+  '#걸그룹': ['NewJeans', 'aespa', 'IVE', 'TWICE', 'Girls Generation', 'LE SSERAFIM', 'ILLIT'],
+  '#보이그룹': ['BTS', 'EXO', 'SHINee', 'SEVENTEEN', 'BIGBANG', 'TVXQ', 'NCT DREAM'],
+  '#K-청춘밴드': ['DAY6', 'QWER', 'Silica Gel', 'JANNABI', 'HYUKOH', 'LUCY', 'CNBLUE'],
+  '#보컬로이드': ['Ado', 'DECO*27', 'YOASOBI', 'Hatsune Miku', 'Kenshi Yonezu'],
+  '#싸이월드감성': ['Epik High', 'Freestyle', 'SG WANNABE', 'NELL', 'Buzz', 'Davichi'],
+  '#인디감성': ['HYUKOH', 'JANNABI', 'Silica Gel', 'AKMU', 'Yorushika', 'Aimyon', 'ZUTOMAYO'],
+  '#90s레트로': ['H.O.T.', 'Spitz', 'ZARD', 'X JAPAN', 'L Arc en Ciel', 'Mr Children', 'Seo Taiji'],
+  '#힙합·그루브': ['ZICO', 'Creepy Nuts', 'Epik High', 'DEAN', 'CHANGMO', 'G-DRAGON']
+};
+
+function renderBoostBar() {
+  const entries = Object.entries(state.tagBoosts).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) {
+    boostBar.classList.remove('show');
+    boostBar.innerHTML = '';
+    return;
+  }
+  boostBar.classList.add('show');
+  boostBar.innerHTML = '<span class="boost-label">🔥 취향 부스트:</span>';
+  entries.forEach(([tag, weight]) => {
+    const pill = document.createElement('span');
+    pill.className = 'boost-pill';
+    pill.innerHTML = `<span>${tag} ×${weight}</span><button title="이 태그 부스트 해제">✕</button>`;
+    pill.querySelector('button').addEventListener('click', () => {
+      delete state.tagBoosts[tag];
+      renderBoostBar();
+      renderWorld();
+    });
+    boostBar.appendChild(pill);
+  });
+  const resetBtn = document.createElement('button');
+  resetBtn.className = 'tag-chip-btn';
+  resetBtn.textContent = '초기화';
+  resetBtn.addEventListener('click', () => {
+    state.tagBoosts = {};
+    renderBoostBar();
+    renderWorld();
+  });
+  boostBar.appendChild(resetBtn);
+}
+
+function scoreTasteBoost(track) {
+  let score = 0;
+  const tags = track.tags || [];
+  tags.forEach(t => { if (state.tagBoosts[t]) score += state.tagBoosts[t] * 5; });
+  return score;
+}
+
+function makeLiveCardFromDeezerTrack(tr, parentCard, nextDepth, extraTags = []) {
+  const dur = tr.duration ? `${Math.floor(tr.duration / 60)}:${String(tr.duration % 60).padStart(2, '0')}` : '';
+  const art = tr.album?.cover_big || tr.album?.cover_medium || '';
+  const cid = `live-dz-${tr.id}`;
+  const artistName = tr.artist?.name || 'Artist';
+  const tags = Array.from(new Set([...(extraTags || []), ...(parentCard.tags || []).slice(0, 2)])).slice(0, 3);
+  return {
+    id: cid,
+    title: tr.title,
+    artist: artistName,
+    year: `${nextDepth}단계`,
+    month: null,
+    genreGroup: parentCard.genreGroup || 'reiwapop',
+    macro: parentCard.macro || 'jband',
+    tags: tags.length ? tags : ['#실시간탐색'],
+    note: tr.album?.title ? `⚡ 실시간 불러옴 · ${tr.album.title}` : '⚡ Deezer 실시간 탐색 곡',
+    query: `${artistName} ${tr.title} official`,
+    country: parentCard.country || 'JP',
+    artwork: art,
+    videoId: null,
+    deezerId: tr.id,
+    duration: dur,
+    branches: []
+  };
+}
+
+// TRUE ON-DEMAND LIVE EXPANSION ON GITHUB PAGES (Deezer /artist/{id}/related -> /top via JSONP!)
+async function fetchLiveDeezerRelatedCards(card, excludeCids, offset = 0) {
+  const artistClean = card.artist.split('(')[0].trim();
+  if (!artistClean) return [];
+  const aRes = await fetchDeezerJSONP(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistClean)}&limit=1`);
+  const artistObj = aRes?.data?.[0];
+  if (!artistObj) return [];
+
+  const relRes = await fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/related?limit=10`);
+  const relArtists = relRes?.data || [];
+  const out = [];
+  const usedTitles = new Set([card.title.toLowerCase()]);
+
+  // Pick 2 related artists' top tracks + 1 same artist alternate top track!
+  const picks = [];
+  for (let i = 0; i < relArtists.length && picks.length < 2; i++) {
+    picks.push(relArtists[(offset + i) % relArtists.length]);
+  }
+
+  const [sameTop, ...relTops] = await Promise.all([
+    fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/top?limit=8`),
+    ...picks.map(ra => fetchDeezerJSONP(`https://api.deezer.com/artist/${ra.id}/top?limit=3`))
+  ]);
+
+  for (const tr of (sameTop?.data || [])) {
+    if (!tr.title || usedTitles.has(tr.title.toLowerCase()) || excludeCids.has(`live-dz-${tr.id}`)) continue;
+    usedTitles.add(tr.title.toLowerCase());
+    out.push({ edgeLabel: `⚡ ${artistClean} 다른 인기곡`, edgeClass: 'jp', card: makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []) });
+    break;
+  }
+
+  relTops.forEach((rt, idx) => {
+    const tr = (rt?.data || []).find(x => x.title && !usedTitles.has(x.title.toLowerCase()) && !excludeCids.has(`live-dz-${x.id}`));
+    if (tr) {
+      usedTitles.add(tr.title.toLowerCase());
+      const rName = picks[idx]?.name || tr.artist?.name || '연관 아티스트';
+      out.push({ edgeLabel: `⚡ 유사 아티스트 · ${rName}`, edgeClass: 'mint', card: makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []) });
+    }
+  });
+
+  return out;
+}
+
+// CLICK A #TAG ON ANY CARD -> BOOST TASTE + SPROUT A DEDICATED #TAG BRANCH (LOCAL + LIVE DEEZER)!
+async function sproutTagBranch(card, tag, side, depth) {
+  state.tagBoosts[tag] = (state.tagBoosts[tag] || 0) + 1;
+  renderBoostBar();
+
+  if (state.loadingBranchIds.has(card.id)) return;
+  state.loadingBranchIds.add(card.id);
+  renderWorld();
+
+  const offsetKey = `${card.id}__${tag}`;
+  const offset = state.dynamicOffsets[offsetKey] || 0;
+  state.dynamicOffsets[offsetKey] = offset + 3;
+
+  const { cids: excludeCids } = getAllDisplayedIds();
+  excludeCids.add(card.id);
+
+  // 1) Local 440+ catalog matches for this exact #tag (weighted by taste boost!)
+  const localMatches = ALL_TRACKS
+    .filter(t => !excludeCids.has(t.id) && (t.tags || []).includes(tag))
+    .sort((a, b) => (scoreTasteBoost(b) + (b.isCurated ? 3 : 0)) - (scoreTasteBoost(a) + (a.isCurated ? 3 : 0)));
+
+  const spawned = [];
+  for (let i = 0; i < localMatches.length && spawned.length < 3; i++) {
+    const picked = localMatches[(offset + i) % localMatches.length];
+    if (!spawned.some(s => s.card.id === picked.id)) {
+      spawned.push({ edgeLabel: `${tag} 추천`, edgeClass: 'kr', card: picked });
+    }
+  }
+
+  // 2) If local matches < 3, LIVE-FETCH on demand from Deezer JSONP for this #tag!
+  if (spawned.length < 3) {
+    const queries = TAG_LIVE_QUERIES[tag] || [tag.replace('#', '')];
+    const q = queries[(offset / 3 | 0) % queries.length];
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
+    for (const tr of (dz?.data || [])) {
+      if (spawned.length >= 3) break;
+      const cid = `live-dz-${tr.id}`;
+      if (excludeCids.has(cid) || spawned.some(s => s.card.id === cid)) continue;
+      const liveCard = makeLiveCardFromDeezerTrack(tr, card, depth + 1, [tag]);
+      spawned.push({ edgeLabel: `⚡ ${tag} 실시간`, edgeClass: 'kr', card: liveCard });
+    }
+  }
+
+  state.loadingBranchIds.delete(card.id);
+
+  if (!spawned.length) {
+    renderWorld();
+    showToast(`${tag} 태그의 추가 곡을 찾지 못했어요.`);
+    return;
+  }
+
+  // Append or set tag branch right off this card!
+  state.dynamicBranches[card.id] = spawned.slice(0, 3);
+  state.expandedIds.add(card.id);
+  playCascadeSfx([540, 680, 840]);
+  renderWorld(card.id);
+
+  const info = renderedCardsMap.get(card.id);
+  if (info) {
+    const shiftX = side === 'right' ? 260 : -260;
+    smoothPanToWorldPoint(info.x + 148 + shiftX, info.y + 95);
+  }
+  showToast(`🔥 ${tag} 가지 ${spawned.length}곡 펼침! (앞으로 ${tag} 비중이 더 높아집니다)`);
+}
+
 function getPresetBranches(card) {
   if (!card.branches || !card.branches.length) return [];
   return card.branches
@@ -524,38 +716,48 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
     } catch {}
   }
 
-  // 2) Static GitHub Pages rich graph traversal: combine pre-warmed YouTube related graph + 419-song catalog similarity!
+  // 2) Hybrid On-Demand Expansion: combine local 440+ catalog (taste-boosted!) + LIVE Deezer related artists!
   if (!spawned.length) {
     const nextDepth = depth + 1;
     const directYt = media?.videoId
       ? (staticDb.relatedByVideoId[media.videoId] || []).filter(x => !excludeVids.has(x.videoId))
       : [];
 
-    // Angle A: Same artist different year/song from 419-song catalog!
+    // On deeper hops (depth >= 2) or reroll, LIVE-FETCH brand-new songs from Deezer's 90M catalog on demand!
+    let liveDz = [];
+    if (depth >= 2 || reroll || !ALL_TRACKS.some(t => t.id === card.id)) {
+      liveDz = await fetchLiveDeezerRelatedCards(card, excludeCids, offset);
+      liveDz.forEach(item => { item.card.year = `${nextDepth}단계`; });
+    }
+
     const artistNorm = card.artist.split('(')[0].trim().toLowerCase();
     const sameArtist = ALL_TRACKS.filter(t => !excludeCids.has(t.id) && t.artist.split('(')[0].trim().toLowerCase() === artistNorm);
 
-    // Angle B: Same sub-category & country / adjacent era from 419-song catalog!
     const sameScene = ALL_TRACKS.filter(t =>
       !excludeCids.has(t.id) &&
       t.artist.split('(')[0].trim().toLowerCase() !== artistNorm &&
-      (t.genreGroup === card.genreGroup || (t.macro === card.macro && Math.abs(t.year - card.year) <= 4))
+      (t.genreGroup === card.genreGroup || scoreTasteBoost(t) > 0 || (t.macro === card.macro && Math.abs((t.year || 2020) - (card.year || 2020)) <= 4))
     ).sort((a, b) => {
-      const sa = (a.genreGroup === card.genreGroup ? 4 : 0) + (a.country === card.country ? 2 : 0) - Math.abs(a.year - card.year) * 0.25;
-      const sb = (b.genreGroup === card.genreGroup ? 4 : 0) + (b.country === card.country ? 2 : 0) - Math.abs(b.year - card.year) * 0.25;
+      const sa = scoreTasteBoost(a) + (a.genreGroup === card.genreGroup ? 4 : 0) + (a.country === card.country ? 2 : 0) - Math.abs((a.year || 2020) - (card.year || 2020)) * 0.2;
+      const sb = scoreTasteBoost(b) + (b.genreGroup === card.genreGroup ? 4 : 0) + (b.country === card.country ? 2 : 0) - Math.abs((b.year || 2020) - (card.year || 2020)) * 0.2;
       return sb - sa;
     });
 
     const pickedIds = new Set();
-    const pushCatalogCard = (t, edgeLabel, edgeClass) => {
+    const pushCard = (t, edgeLabel, edgeClass) => {
       if (!t || pickedIds.has(t.id)) return;
       pickedIds.add(t.id);
       spawned.push({ edgeLabel, edgeClass, card: t });
     };
 
-    if (sameArtist.length > 0) {
+    // Prioritize live on-demand Deezer discoveries on deeper levels so users truly get endless new songs!
+    for (const ld of liveDz) {
+      if (spawned.length < 2) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+    }
+
+    if (sameArtist.length > 0 && spawned.length < 3) {
       const t = sameArtist[offset % sameArtist.length];
-      pushCatalogCard(t, t.year > card.year ? `${t.year}년 이후 신곡 ⚡` : `${t.year}년 같은 가수 다른 곡`, 'jp');
+      pushCard(t, t.year > card.year ? `${t.year}년 이후 신곡 ⚡` : `${t.year}년 같은 가수 다른 곡`, 'jp');
     }
     if (directYt.length > 0 && spawned.length < 3) {
       const ytItem = directYt[offset % directYt.length];
@@ -563,17 +765,16 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
     }
     for (let i = 0; i < sameScene.length && spawned.length < 3; i++) {
       const t = sameScene[(offset + i) % sameScene.length];
-      const lbl = t.genreGroup === card.genreGroup
-        ? `같은 ${(GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '')} 계보`
-        : `${t.year}년 같은 무드 파생`;
-      pushCatalogCard(t, lbl, (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).colorClass);
+      const boostedTag = (t.tags || []).find(tg => state.tagBoosts[tg] > 0);
+      const lbl = boostedTag
+        ? `🔥 ${boostedTag} 취향 반영`
+        : t.genreGroup === card.genreGroup
+          ? `같은 ${(GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '')} 계보`
+          : `${t.year}년 같은 무드 파생`;
+      pushCard(t, lbl, boostedTag ? 'kr' : (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).colorClass);
     }
-    // Fill any remaining slots from directYt or flatPool
-    for (let i = 0; i < directYt.length && spawned.length < 3; i++) {
-      const ytItem = directYt[(offset + i + 1) % directYt.length];
-      if (!spawned.some(s => s.card.videoId === ytItem.videoId || s.card.prefetchedMedia?.videoId === ytItem.videoId)) {
-        spawned.push(makeDynamicChildFromYt(ytItem, card, nextDepth));
-      }
+    for (const ld of liveDz) {
+      if (spawned.length < 3) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
     }
   }
 
@@ -956,12 +1157,71 @@ function renderFloatingStrip() {
     trackStrip.appendChild(item);
   });
 
+  // Live On-Demand "+ 곡 더 불러오기" button right at the end of the scrollable strip!
+  const moreBtn = document.createElement('button');
+  moreBtn.className = 'mini-load-more-card';
+  moreBtn.textContent = '⚡ 이 시대 곡 더 불러오기';
+  moreBtn.title = 'Deezer에서 이 시대/분위기의 노래를 실시간으로 더 불러옵니다';
+  moreBtn.addEventListener('click', () => loadMoreLiveTracksIntoStack(stack, found.era, moreBtn));
+  trackStrip.appendChild(moreBtn);
+
   const selEl = trackStrip.children[posInVisible];
   if (selEl) {
     suppressStripScrollEvent = true;
     const targetLeft = selEl.offsetLeft - trackStrip.clientWidth / 2 + selEl.clientWidth / 2;
     trackStrip.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
     setTimeout(() => { suppressStripScrollEvent = false; }, 380);
+  }
+}
+
+async function loadMoreLiveTracksIntoStack(stack, era, btnEl) {
+  if (!stack || !stack.cards.length) return;
+  btnEl.textContent = '⏳ 불러오는 중...';
+  btnEl.disabled = true;
+
+  const anchor = stack.cards[state.stackIndex[stack.slotId] || 0];
+  const { cids } = getAllDisplayedIds();
+  const existingTitles = new Set(stack.cards.map(c => c.title.toLowerCase()));
+
+  // Use live Deezer related artists of the current track to pull fresh songs right into this stack!
+  const liveItems = await fetchLiveDeezerRelatedCards(anchor, cids, stack.cards.length);
+  let added = 0;
+  for (const li of liveItems) {
+    if (existingTitles.has(li.card.title.toLowerCase())) continue;
+    li.card.year = era.year;
+    li.card.month = anchor.month || 6;
+    stack.cards.push(li.card);
+    ALL_TRACKS.push(li.card);
+    TRACK_BY_ID.set(li.card.id, li.card);
+    existingTitles.add(li.card.title.toLowerCase());
+    added++;
+  }
+
+  // Fallback: direct Deezer search by top boosted tag or artist/year
+  if (added === 0) {
+    const topBoost = Object.keys(state.tagBoosts)[0];
+    const q = topBoost ? (TAG_LIVE_QUERIES[topBoost]?.[0] || anchor.artist) : `${anchor.artist.split('(')[0].trim()}`;
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=6`);
+    for (const tr of (dz?.data || [])) {
+      if (existingTitles.has(tr.title.toLowerCase()) || added >= 4) continue;
+      const c = makeLiveCardFromDeezerTrack(tr, anchor, 1, topBoost ? [topBoost] : anchor.tags);
+      c.year = era.year;
+      c.month = anchor.month || 6;
+      stack.cards.push(c);
+      ALL_TRACKS.push(c);
+      TRACK_BY_ID.set(c.id, c);
+      existingTitles.add(tr.title.toLowerCase());
+      added++;
+    }
+  }
+
+  renderWorld();
+  renderFloatingStrip();
+  if (added > 0) {
+    selectTrackInActiveStrip(stack.cards.length - added, true);
+    showToast(`⚡ 실시간으로 새 노래 ${added}곡을 이 타임라인에 바로 불러왔어요!`);
+  } else {
+    showToast('새로운 곡을 더 찾지 못했어요. [+ 검색]으로 직접 찾아보세요!');
   }
 }
 
@@ -1031,22 +1291,22 @@ document.getElementById('stripNextBtn').addEventListener('click', () => {
 // 7. DYNAMIC RENDER ENGINE (TOP = 2026.12 -> BOTTOM = 1980 + MONTHLY ACCORDION)
 // =========================================================================
 const CARD_W = 296;
-const CARD_H = 176;
+const CARD_H = 204;
 const GAP_X = 196;
 const OFFSET_FROM_SPINE = 158;
 
 function measureSubtreeHeight(card, visited = new Set()) {
-  if (!card || visited.has(card.id)) return 206;
+  if (!card || visited.has(card.id)) return 232;
   visited.add(card.id);
-  if (!state.expandedIds.has(card.id)) return 206;
+  if (!state.expandedIds.has(card.id)) return 232;
   const branches = getAllBranches(card);
-  if (!branches.length) return 206;
+  if (!branches.length) return 232;
   let total = 0;
   branches.forEach((b, idx) => {
     total += measureSubtreeHeight(b.card, visited);
     if (idx > 0) total += 24;
   });
-  return Math.max(206, total);
+  return Math.max(232, total);
 }
 
 function measureSlotTotalHeight(stack) {
@@ -1365,6 +1625,12 @@ function buildMusicCardElement(card, { side, slotId, depth = 1, isFocusedSlot = 
     ? `${card.year}.${String(card.month).padStart(2, '0')}`
     : card.year;
 
+  const cardTags = Array.isArray(card.tags) && card.tags.length ? card.tags : [g.label.replace(/^[^ ]+ /, '#')];
+  const tagsHtml = cardTags.map(tg => {
+    const isBoosted = (state.tagBoosts[tg] || 0) > 0;
+    return `<button class="tag-chip-btn${isBoosted ? ' boosted' : ''}" data-tag="${tg}" title="${tg} 태그 가지 펼치기 + 취향 비중 높이기">${tg}</button>`;
+  }).join('');
+
   el.innerHTML = `
     <div class="card-top-row">
       <span class="sticker-tag ${g.colorClass}">${g.label}</span>
@@ -1383,6 +1649,7 @@ function buildMusicCardElement(card, { side, slotId, depth = 1, isFocusedSlot = 
         <div class="track-note">${card.note || ''}</div>
       </div>
     </div>
+    <div class="card-tags-row">${tagsHtml}</div>
     <div class="card-footer">
       <div style="display:flex;gap:4px;align-items:center;">
         <a class="mini-action yt" href="${getYouTubeUrl(card)}" target="_blank" rel="noopener">▶ YT</a>
@@ -1397,9 +1664,16 @@ function buildMusicCardElement(card, { side, slotId, depth = 1, isFocusedSlot = 
   `;
 
   el.addEventListener('click', (e) => {
-    if (e.target.closest('a, .btn-add-custom, .btn-reroll')) return;
+    if (e.target.closest('a, .btn-add-custom, .btn-reroll, .tag-chip-btn')) return;
     e.stopPropagation();
     activateCardAndCascade(card, { slotId, side, depth, autoPan: true });
+  });
+
+  el.querySelectorAll('.tag-chip-btn').forEach(tb => {
+    tb.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sproutTagBranch(card, tb.dataset.tag, side, depth);
+    });
   });
 
   el.querySelector('.btn-add-custom').addEventListener('click', (e) => {
