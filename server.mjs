@@ -69,13 +69,24 @@ function parseDurationSec(str) {
 }
 
 const NOISE_RE =
-  /(playlist|플레이리스트|플리|모음|메들리|medley|1시간|1\s?hour|2\s?hour|full\s?album|전곡|reaction|리액션|#shorts|shorts|karaoke|노래방|\bmr\b|instrumental|inst\.|반주|tutorial|강좌|강의|cover|커버|piano\s?ver|연주|guitar\s?lesson|뉴스|news|interview|인터뷰|vlog|브이로그|직캠\s?모음|top\s?\d+|best\s?\d+)/i;
+  /(playlist|플레이리스트|플리|모음|메들리|medley|1시간|1\s?hour|2\s?hour|full\s?album|전곡|reaction|리액션|#shorts|shorts|karaoke|노래방|\bmr\b|off\s?vocal|instrumental|inst\.|반주|tutorial|강좌|강의|cover|커버|piano\s?ver|연주|guitar\s?lesson|뉴스|news|시사|정치|진중권|이재명|윤석열|국회|대통령|속보|특보|단독|저널|토론|썰전|김어준|슈카|주식|경제|부동산|생방송|뉴스룸|kbs\s?news|mbcnews|sbs\s?뉴스|jtbc|ytn|tv조선|채널a|mbn|interview|인터뷰|vlog|브이로그|먹방|언박싱|리뷰|해설|직캠\s?모음|top\s?\d+|best\s?\d+|mad\]|\bamv\b)/i;
+
+function normalizeTitleForDedupe(str = '') {
+  return String(str)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】|（[^）]*）/g, ' ')
+    .replace(/\b(official|music\s?video|m\/v|mv|live|ver\.?|version|short|full|audio|lyrics)\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
 
 function isCleanMusicVideo(item) {
   if (!item || !item.videoId || !item.title) return false;
-  if (NOISE_RE.test(item.title)) return false;
+  const hay = `${item.title} ${item.channel || ''}`.normalize('NFKC');
+  if (NOISE_RE.test(hay)) return false;
   const sec = parseDurationSec(item.duration);
-  if (sec !== null && (sec < 85 || sec > 510)) return false; // 1:25 ~ 8:30 real song length
+  // STRICT: require a real song duration (1:30 ~ 8:00) — blocks "신규", "LIVE", Shorts, 1hr streams!
+  if (sec === null || sec < 90 || sec > 480) return false;
   return true;
 }
 
@@ -275,6 +286,13 @@ async function fetchRelatedYouTube(videoId, artist = '', title = '', channel = '
     } catch {}
 
     let clean = raw.filter(isCleanMusicVideo);
+    const srcNorm = normalizeTitleForDedupe(title);
+    if (srcNorm && srcNorm.length >= 4) {
+      clean = clean.filter((it) => {
+        const tNorm = normalizeTitleForDedupe(it.title);
+        return !(tNorm === srcNorm || (tNorm.length >= 4 && (tNorm.includes(srcNorm) || srcNorm.includes(tNorm))));
+      });
+    }
 
     // Fallback: if watch page returned too few clean tracks, search related artist/songs
     if (clean.length < 4 && (artist || title)) {

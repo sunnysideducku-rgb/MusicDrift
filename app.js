@@ -553,43 +553,125 @@ function makeLiveCardFromDeezerTrack(tr, parentCard, nextDepth, extraTags = []) 
   };
 }
 
-// TRUE ON-DEMAND LIVE EXPANSION ON GITHUB PAGES (Deezer /artist/{id}/related -> /top via JSONP!)
-async function fetchLiveDeezerRelatedCards(card, excludeCids, offset = 0) {
+// =========================================================================
+// STRICT MUSIC-ONLY & NORMALIZED SONG DEDUPLICATION HELPERS
+// =========================================================================
+const NON_MUSIC_OR_JUNK_RE = /(off\s?vocal|instrumental|\binst\.?\b|karaoke|노래방|반주|tv\s?size|game\s?size|short\s?ver|playlist|플레이리스트|플리|모음|메들리|medley|1시간|1\s?hour|2\s?hour|full\s?album|전곡|reaction|리액션|tutorial|강좌|강의|시사|정치|뉴스|진중권|이재명|윤석열|국회|대통령|속보|특보|단독|저널|토론|썰전|김어준|슈카|주식|경제|부동산|생방송|뉴스룸|먹방|브이로그|vlog|언박싱|리뷰|해설|mad\]|amv\b)/i;
+
+function isJunkTrackTitle(title, artist = '') {
+  const s = `${title || ''} ${artist || ''}`.normalize('NFKC');
+  return NON_MUSIC_OR_JUNK_RE.test(s);
+}
+
+function normalizeSongCore(rawTitle = '') {
+  let s = String(rawTitle).normalize('NFKC').toLowerCase();
+  // If format is "Artist - Title" or "Artist 『Title』", extract the song part
+  const quoted = s.match(/[『「]([^』」]{2,})[』」]/);
+  if (quoted) s = quoted[1];
+  else if (s.includes(' - ')) s = s.split(' - ').slice(1).join(' ');
+  // Strip parenthetical/bracketed edition markers
+  s = s.replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】|（[^）]*）/g, ' ');
+  s = s.replace(/\b(official|music\s?video|m\/v|mv|live|ver\.?|version|short|full|remaster(ed)?|acoustic|remix|audio|lyrics|the\s?first\s?take|single|edit|radio)\b/gi, ' ');
+  s = s.replace(/(공식|뮤직비디오|뮤비|라이브|챌린지|숏츠|한글자막|자막|가사|풀버전)/g, ' ');
+  return s.replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+function normalizeArtistCore(rawArtist = '') {
+  let s = String(rawArtist).normalize('NFKC').toLowerCase();
+  s = s.replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]/g, ' ');
+  s = s.replace(/\b(feat\.?|ft\.?|official|vevo|topic|channel)\b.*/gi, '');
+  return s.replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+function canonicalAliasGroup(title = '', artist = '') {
+  const hay = `${title} ${artist}`.normalize('NFKC').toLowerCase();
+  if (/aiscream|愛.?スクリ|애.?스크림|나니가\s?스키/i.test(hay)) return 'alias:aiscream-main';
+  return null;
+}
+
+function isDuplicateSong(candidate, existingCards) {
+  if (!candidate || !candidate.title) return true;
+  if (isJunkTrackTitle(candidate.title, candidate.artist)) return true;
+
+  const cCore = normalizeSongCore(candidate.title);
+  const cArt = normalizeArtistCore(candidate.artist);
+  const cAlias = canonicalAliasGroup(candidate.title, candidate.artist);
+
+  for (const ex of existingCards) {
+    if (!ex) continue;
+    if (candidate.id && ex.id && candidate.id === ex.id) return true;
+    if (candidate.videoId && ex.videoId && candidate.videoId === ex.videoId) return true;
+    if (candidate.deezerId && ex.deezerId && candidate.deezerId === ex.deezerId) return true;
+
+    const eAlias = canonicalAliasGroup(ex.title, ex.artist);
+    if (cAlias && eAlias && cAlias === eAlias) return true;
+
+    const eCore = normalizeSongCore(ex.title);
+    if (cCore && eCore) {
+      if (cCore === eCore) return true;
+      const minLen = Math.min(cCore.length, eCore.length);
+      if (minLen >= 4 && (cCore.includes(eCore) || eCore.includes(cCore))) return true;
+    }
+
+    // Same artist + same raw title without punctuation (catches "Ai♡SCREAM!" vs "Ai-SCREAM")
+    const eArt = normalizeArtistCore(ex.artist);
+    if (cArt && eArt && (cArt === eArt || (Math.min(cArt.length, eArt.length) >= 4 && (cArt.includes(eArt) || eArt.includes(cArt))))) {
+      const cRaw = String(candidate.title).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const eRaw = String(ex.title).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      if (cRaw && eRaw && Math.min(cRaw.length, eRaw.length) >= 4 && (cRaw.includes(eRaw) || eRaw.includes(cRaw))) return true;
+    }
+  }
+  return false;
+}
+
+function getAllDisplayedCards(extra = []) {
+  const list = [...extra];
+  renderedCardsMap.forEach((info) => { if (info?.card) list.push(info.card); });
+  return list;
+}
+
+// TRUE ON-DEMAND LIVE EXPANSION (100% PURE LICENSED MUSIC via Deezer /artist/{id}/related -> /top!)
+async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
   const artistClean = card.artist.split('(')[0].trim();
   if (!artistClean) return [];
   const aRes = await fetchDeezerJSONP(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistClean)}&limit=1`);
   const artistObj = aRes?.data?.[0];
   if (!artistObj) return [];
 
-  const relRes = await fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/related?limit=10`);
+  const relRes = await fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/related?limit=12`);
   const relArtists = relRes?.data || [];
   const out = [];
-  const usedTitles = new Set([card.title.toLowerCase()]);
+  const seenCards = [...existingCards];
 
-  // Pick 2 related artists' top tracks + 1 same artist alternate top track!
+  // Pick up to 3 related artists' top tracks + 1 same artist DIFFERENT top track!
   const picks = [];
-  for (let i = 0; i < relArtists.length && picks.length < 2; i++) {
+  for (let i = 0; i < relArtists.length && picks.length < 3; i++) {
     picks.push(relArtists[(offset + i) % relArtists.length]);
   }
 
   const [sameTop, ...relTops] = await Promise.all([
-    fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/top?limit=8`),
-    ...picks.map(ra => fetchDeezerJSONP(`https://api.deezer.com/artist/${ra.id}/top?limit=3`))
+    fetchDeezerJSONP(`https://api.deezer.com/artist/${artistObj.id}/top?limit=10`),
+    ...picks.map(ra => fetchDeezerJSONP(`https://api.deezer.com/artist/${ra.id}/top?limit=5`))
   ]);
 
   for (const tr of (sameTop?.data || [])) {
-    if (!tr.title || usedTitles.has(tr.title.toLowerCase()) || excludeCids.has(`live-dz-${tr.id}`)) continue;
-    usedTitles.add(tr.title.toLowerCase());
-    out.push({ edgeLabel: `⚡ ${artistClean} 다른 인기곡`, edgeClass: 'jp', card: makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []) });
+    if (!tr.title || (tr.duration && (tr.duration < 85 || tr.duration > 480))) continue;
+    const liveCard = makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []);
+    if (isDuplicateSong(liveCard, seenCards)) continue;
+    seenCards.push(liveCard);
+    out.push({ edgeLabel: `⚡ ${artistClean} 다른 인기곡`, edgeClass: 'jp', card: liveCard });
     break;
   }
 
   relTops.forEach((rt, idx) => {
-    const tr = (rt?.data || []).find(x => x.title && !usedTitles.has(x.title.toLowerCase()) && !excludeCids.has(`live-dz-${x.id}`));
-    if (tr) {
-      usedTitles.add(tr.title.toLowerCase());
+    for (const tr of (rt?.data || [])) {
+      if (!tr.title || (tr.duration && (tr.duration < 85 || tr.duration > 480))) continue;
+      const liveCard = makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []);
+      if (isDuplicateSong(liveCard, seenCards)) continue;
+      seenCards.push(liveCard);
       const rName = picks[idx]?.name || tr.artist?.name || '연관 아티스트';
-      out.push({ edgeLabel: `⚡ 유사 아티스트 · ${rName}`, edgeClass: 'mint', card: makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []) });
+      out.push({ edgeLabel: `⚡ 유사 아티스트 · ${rName}`, edgeClass: 'mint', card: liveCard });
+      break;
     }
   });
 
@@ -609,32 +691,33 @@ async function sproutTagBranch(card, tag, side, depth) {
   const offset = state.dynamicOffsets[offsetKey] || 0;
   state.dynamicOffsets[offsetKey] = offset + 3;
 
-  const { cids: excludeCids } = getAllDisplayedIds();
-  excludeCids.add(card.id);
+  const existingCards = getAllDisplayedCards([card]);
 
-  // 1) Local 440+ catalog matches for this exact #tag (weighted by taste boost!)
+  // 1) Local 400+ music catalog matches for this exact #tag (weighted by taste boost, strict dedupe!)
   const localMatches = ALL_TRACKS
-    .filter(t => !excludeCids.has(t.id) && (t.tags || []).includes(tag))
+    .filter(t => (t.tags || []).includes(tag) && !isDuplicateSong(t, existingCards))
     .sort((a, b) => (scoreTasteBoost(b) + (b.isCurated ? 3 : 0)) - (scoreTasteBoost(a) + (a.isCurated ? 3 : 0)));
 
   const spawned = [];
   for (let i = 0; i < localMatches.length && spawned.length < 3; i++) {
     const picked = localMatches[(offset + i) % localMatches.length];
-    if (!spawned.some(s => s.card.id === picked.id)) {
+    if (!isDuplicateSong(picked, existingCards)) {
+      existingCards.push(picked);
       spawned.push({ edgeLabel: `${tag} 추천`, edgeClass: 'kr', card: picked });
     }
   }
 
-  // 2) If local matches < 3, LIVE-FETCH on demand from Deezer JSONP for this #tag!
+  // 2) If local matches < 3, LIVE-FETCH on demand from Deezer Music API for this #tag!
   if (spawned.length < 3) {
     const queries = TAG_LIVE_QUERIES[tag] || [tag.replace('#', '')];
     const q = queries[(offset / 3 | 0) % queries.length];
-    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=12`);
     for (const tr of (dz?.data || [])) {
       if (spawned.length >= 3) break;
-      const cid = `live-dz-${tr.id}`;
-      if (excludeCids.has(cid) || spawned.some(s => s.card.id === cid)) continue;
+      if (tr.duration && (tr.duration < 85 || tr.duration > 480)) continue;
       const liveCard = makeLiveCardFromDeezerTrack(tr, card, depth + 1, [tag]);
+      if (isDuplicateSong(liveCard, existingCards)) continue;
+      existingCards.push(liveCard);
       spawned.push({ edgeLabel: `⚡ ${tag} 실시간`, edgeClass: 'kr', card: liveCard });
     }
   }
@@ -647,7 +730,6 @@ async function sproutTagBranch(card, tag, side, depth) {
     return;
   }
 
-  // Append or set tag branch right off this card!
   state.dynamicBranches[card.id] = spawned.slice(0, 3);
   state.expandedIds.add(card.id);
   playCascadeSfx([540, 680, 840]);
@@ -691,90 +773,80 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
   state.loadingBranchIds.add(card.id);
   renderWorld();
 
-  const media = await resolveCardMedia(card, true);
   const prevOffset = state.dynamicOffsets[card.id] || 0;
   const offset = reroll ? prevOffset + 3 : prevOffset;
   state.dynamicOffsets[card.id] = offset;
 
-  const { vids: excludeVids, cids: excludeCids } = getAllDisplayedIds();
-  if (media?.videoId) excludeVids.add(media.videoId);
-  excludeCids.add(card.id);
+  const nextDepth = depth + 1;
+  const existingCards = getAllDisplayedCards([card]);
+  const spawned = [];
 
-  let spawned = [];
-
-  // 1) Try live /api/yt-related first (when running on localhost server)
-  if (media?.videoId) {
-    try {
-      const exStr = Array.from(excludeVids).slice(0, 60).join(',');
-      const res = await fetch(`./api/yt-related?v=${encodeURIComponent(media.videoId)}&artist=${encodeURIComponent(card.artist)}&title=${encodeURIComponent(card.title)}&channel=${encodeURIComponent(media.channel || '')}&exclude=${encodeURIComponent(exStr)}&count=3&offset=${offset}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          spawned = data.items.map(it => makeDynamicChildFromYt(it, card, depth + 1));
-        }
-      }
-    } catch {}
+  // PURE MUSIC-ONLY GRAPH (NEVER scrapes raw YouTube watch sidebar -> ZERO political/news/non-music leaks!)
+  // Combines 400+ curated/chart music catalog (taste-boosted!) + LIVE Deezer licensed music API!
+  let liveDz = [];
+  if (depth >= 2 || reroll || !ALL_TRACKS.some(t => t.id === card.id)) {
+    liveDz = await fetchLiveDeezerRelatedCards(card, existingCards, offset);
+    liveDz.forEach(item => { item.card.year = `${nextDepth}단계`; });
   }
 
-  // 2) Hybrid On-Demand Expansion: combine local 440+ catalog (taste-boosted!) + LIVE Deezer related artists!
-  if (!spawned.length) {
-    const nextDepth = depth + 1;
-    const directYt = media?.videoId
-      ? (staticDb.relatedByVideoId[media.videoId] || []).filter(x => !excludeVids.has(x.videoId))
-      : [];
+  const artistNorm = normalizeArtistCore(card.artist);
+  const sameArtist = ALL_TRACKS.filter(t =>
+    normalizeArtistCore(t.artist) === artistNorm && !isDuplicateSong(t, existingCards)
+  );
 
-    // On deeper hops (depth >= 2) or reroll, LIVE-FETCH brand-new songs from Deezer's 90M catalog on demand!
-    let liveDz = [];
-    if (depth >= 2 || reroll || !ALL_TRACKS.some(t => t.id === card.id)) {
-      liveDz = await fetchLiveDeezerRelatedCards(card, excludeCids, offset);
-      liveDz.forEach(item => { item.card.year = `${nextDepth}단계`; });
-    }
+  const sameScene = ALL_TRACKS.filter(t =>
+    normalizeArtistCore(t.artist) !== artistNorm &&
+    !isDuplicateSong(t, existingCards) &&
+    (t.genreGroup === card.genreGroup || scoreTasteBoost(t) > 0 || (t.macro === card.macro && Math.abs((t.year || 2020) - (card.year || 2020)) <= 5))
+  ).sort((a, b) => {
+    const sa = scoreTasteBoost(a) + (a.genreGroup === card.genreGroup ? 4 : 0) + (a.country === card.country ? 2 : 0) - Math.abs((a.year || 2020) - (card.year || 2020)) * 0.2;
+    const sb = scoreTasteBoost(b) + (b.genreGroup === card.genreGroup ? 4 : 0) + (b.country === card.country ? 2 : 0) - Math.abs((b.year || 2020) - (card.year || 2020)) * 0.2;
+    return sb - sa;
+  });
 
-    const artistNorm = card.artist.split('(')[0].trim().toLowerCase();
-    const sameArtist = ALL_TRACKS.filter(t => !excludeCids.has(t.id) && t.artist.split('(')[0].trim().toLowerCase() === artistNorm);
+  const pushCard = (t, edgeLabel, edgeClass) => {
+    if (!t || isDuplicateSong(t, existingCards)) return false;
+    existingCards.push(t);
+    spawned.push({ edgeLabel, edgeClass, card: t });
+    return true;
+  };
 
-    const sameScene = ALL_TRACKS.filter(t =>
-      !excludeCids.has(t.id) &&
-      t.artist.split('(')[0].trim().toLowerCase() !== artistNorm &&
-      (t.genreGroup === card.genreGroup || scoreTasteBoost(t) > 0 || (t.macro === card.macro && Math.abs((t.year || 2020) - (card.year || 2020)) <= 4))
-    ).sort((a, b) => {
-      const sa = scoreTasteBoost(a) + (a.genreGroup === card.genreGroup ? 4 : 0) + (a.country === card.country ? 2 : 0) - Math.abs((a.year || 2020) - (card.year || 2020)) * 0.2;
-      const sb = scoreTasteBoost(b) + (b.genreGroup === card.genreGroup ? 4 : 0) + (b.country === card.country ? 2 : 0) - Math.abs((b.year || 2020) - (card.year || 2020)) * 0.2;
-      return sb - sa;
-    });
+  // On deeper hops (depth >= 2) or reroll, lead with brand-new live Deezer music discoveries!
+  for (const ld of liveDz) {
+    if (spawned.length < 2) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+  }
 
-    const pickedIds = new Set();
-    const pushCard = (t, edgeLabel, edgeClass) => {
-      if (!t || pickedIds.has(t.id)) return;
-      pickedIds.add(t.id);
-      spawned.push({ edgeLabel, edgeClass, card: t });
-    };
+  if (sameArtist.length > 0 && spawned.length < 3) {
+    const t = sameArtist[offset % sameArtist.length];
+    pushCard(t, t.year > card.year ? `${t.year}년 이후 신곡 ⚡` : `${t.year}년 같은 가수 다른 곡`, 'jp');
+  }
 
-    // Prioritize live on-demand Deezer discoveries on deeper levels so users truly get endless new songs!
-    for (const ld of liveDz) {
-      if (spawned.length < 2) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
-    }
+  for (let i = 0; i < sameScene.length && spawned.length < 3; i++) {
+    const t = sameScene[(offset + i) % sameScene.length];
+    const boostedTag = (t.tags || []).find(tg => state.tagBoosts[tg] > 0);
+    const lbl = boostedTag
+      ? `🔥 ${boostedTag} 취향 반영`
+      : t.genreGroup === card.genreGroup
+        ? `같은 ${(GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '')} 계보`
+        : `${t.year}년 같은 무드 파생`;
+    pushCard(t, lbl, boostedTag ? 'kr' : (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).colorClass);
+  }
 
-    if (sameArtist.length > 0 && spawned.length < 3) {
-      const t = sameArtist[offset % sameArtist.length];
-      pushCard(t, t.year > card.year ? `${t.year}년 이후 신곡 ⚡` : `${t.year}년 같은 가수 다른 곡`, 'jp');
-    }
-    if (directYt.length > 0 && spawned.length < 3) {
-      const ytItem = directYt[offset % directYt.length];
-      spawned.push(makeDynamicChildFromYt(ytItem, card, nextDepth));
-    }
-    for (let i = 0; i < sameScene.length && spawned.length < 3; i++) {
-      const t = sameScene[(offset + i) % sameScene.length];
-      const boostedTag = (t.tags || []).find(tg => state.tagBoosts[tg] > 0);
-      const lbl = boostedTag
-        ? `🔥 ${boostedTag} 취향 반영`
-        : t.genreGroup === card.genreGroup
-          ? `같은 ${(GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '')} 계보`
-          : `${t.year}년 같은 무드 파생`;
-      pushCard(t, lbl, boostedTag ? 'kr' : (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).colorClass);
-    }
-    for (const ld of liveDz) {
-      if (spawned.length < 3) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+  for (const ld of liveDz) {
+    if (spawned.length < 3) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+  }
+
+  // Final fallback: if still < 3 (e.g., niche artist not on Deezer), fetch live by primary tag/genre from Deezer!
+  if (spawned.length < 3) {
+    const fallbackTag = (card.tags && card.tags[0]) || '#애니OP·ED';
+    const queries = TAG_LIVE_QUERIES[fallbackTag] || [card.artist.split('(')[0].trim()];
+    const q = queries[(offset / 3 | 0) % queries.length];
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10`);
+    for (const tr of (dz?.data || [])) {
+      if (spawned.length >= 3) break;
+      if (tr.duration && (tr.duration < 85 || tr.duration > 480)) continue;
+      const liveCard = makeLiveCardFromDeezerTrack(tr, card, nextDepth, [fallbackTag]);
+      pushCard(liveCard, `⚡ ${fallbackTag} 연관 신곡`, 'mint');
     }
   }
 
@@ -1174,20 +1246,19 @@ async function loadMoreLiveTracksIntoStack(stack, era, btnEl) {
   btnEl.disabled = true;
 
   const anchor = stack.cards[state.stackIndex[stack.slotId] || 0];
-  const { cids } = getAllDisplayedIds();
-  const existingTitles = new Set(stack.cards.map(c => c.title.toLowerCase()));
+  const existingCards = getAllDisplayedCards(stack.cards);
 
   // Use live Deezer related artists of the current track to pull fresh songs right into this stack!
-  const liveItems = await fetchLiveDeezerRelatedCards(anchor, cids, stack.cards.length);
+  const liveItems = await fetchLiveDeezerRelatedCards(anchor, existingCards, stack.cards.length);
   let added = 0;
   for (const li of liveItems) {
-    if (existingTitles.has(li.card.title.toLowerCase())) continue;
+    if (isDuplicateSong(li.card, existingCards)) continue;
     li.card.year = era.year;
     li.card.month = anchor.month || 6;
     stack.cards.push(li.card);
     ALL_TRACKS.push(li.card);
     TRACK_BY_ID.set(li.card.id, li.card);
-    existingTitles.add(li.card.title.toLowerCase());
+    existingCards.push(li.card);
     added++;
   }
 
@@ -1195,16 +1266,18 @@ async function loadMoreLiveTracksIntoStack(stack, era, btnEl) {
   if (added === 0) {
     const topBoost = Object.keys(state.tagBoosts)[0];
     const q = topBoost ? (TAG_LIVE_QUERIES[topBoost]?.[0] || anchor.artist) : `${anchor.artist.split('(')[0].trim()}`;
-    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=6`);
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10`);
     for (const tr of (dz?.data || [])) {
-      if (existingTitles.has(tr.title.toLowerCase()) || added >= 4) continue;
+      if (added >= 4) break;
+      if (tr.duration && (tr.duration < 85 || tr.duration > 480)) continue;
       const c = makeLiveCardFromDeezerTrack(tr, anchor, 1, topBoost ? [topBoost] : anchor.tags);
+      if (isDuplicateSong(c, existingCards)) continue;
       c.year = era.year;
       c.month = anchor.month || 6;
       stack.cards.push(c);
       ALL_TRACKS.push(c);
       TRACK_BY_ID.set(c.id, c);
-      existingTitles.add(tr.title.toLowerCase());
+      existingCards.push(c);
       added++;
     }
   }
@@ -1766,7 +1839,8 @@ function applyFocusSpotlightClasses() {
 function focusOnCard(card, side = 'right') {
   if (!card) return;
   cancelFocusZoomAnim();
-  if (!state.isFocusZoomed) {
+  const wasFocused = state.isFocusZoomed;
+  if (!wasFocused) {
     state.overviewScale = Math.min(state.scale, Math.max(getOverviewScale(), 0.82));
   }
   state.focusedCardId = card.id;
@@ -1775,8 +1849,14 @@ function focusOnCard(card, side = 'right') {
 
   const info = renderedCardsMap.get(card.id);
   if (!info) return;
-  const targetScale = Math.max(state.scale, getFocusScale());
-  const hasOpenBranches = state.expandedIds.has(card.id) && getAllBranches(card).length > 0;
+  const openBranches = state.expandedIds.has(card.id) ? getAllBranches(card) : [];
+  const hasOpenBranches = openBranches.length > 0;
+  let desiredScale = getFocusScale();
+  if (openBranches.length >= 3) {
+    const usableH = Math.max(360, viewport.clientHeight - 108 - 196);
+    desiredScale = Math.min(desiredScale, Math.max(0.84, (usableH - 12) / (openBranches.length * 228)));
+  }
+  const targetScale = wasFocused ? desiredScale : Math.max(state.scale, desiredScale);
   const shiftX = hasOpenBranches ? (side === 'right' ? 246 : -246) : 0;
   const rightSafe = getYtRightSafe();
   smoothPanToWorldPoint(info.x + CARD_W / 2 + shiftX, info.y + CARD_H / 2, targetScale, rightSafe);
@@ -2064,20 +2144,23 @@ async function runCustomSearch() {
   if (!q) return;
   searchResults.innerHTML = '<div style="font-size:12px;color:var(--ink-sub);padding:12px;">검색 중...</div>';
 
-  // Try localhost YouTube search first, then live Deezer JSONP search (works anywhere on GitHub Pages!)
-  let items = await searchYouTubeBackend(q, 8);
-  let source = 'youtube';
-
-  if (!items.length) {
-    source = 'deezer';
-    const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
-    items = (dz?.data || []).map(tr => ({
+  // Search Deezer licensed music database FIRST (100% pure music!), fallback to YouTube only if empty
+  let source = 'deezer';
+  const dz = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10`);
+  let items = (dz?.data || [])
+    .filter(tr => !isJunkTrackTitle(tr.title, tr.artist?.name))
+    .slice(0, 8)
+    .map(tr => ({
       deezerId: tr.id,
       title: tr.title,
       channel: tr.artist?.name || '',
       duration: tr.duration ? `${Math.floor(tr.duration / 60)}:${String(tr.duration % 60).padStart(2, '0')}` : '',
       thumbnail: tr.album?.cover_medium || ''
     }));
+
+  if (!items.length) {
+    source = 'youtube';
+    items = (await searchYouTubeBackend(`${q} official music`, 8)).filter(it => !isJunkTrackTitle(it.title, it.channel));
   }
 
   if (!items.length) {

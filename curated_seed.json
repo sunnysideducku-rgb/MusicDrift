@@ -162,23 +162,23 @@
     "branches": []
   },
   {
-    "id": "vir-26-aiscream-rev",
-    "title": "愛♡スクリ～ム! (Live / 숏츠 챌린지)",
-    "artist": "AiScReam (후리하타 아이·오오니시 아구리·오오쿠마 와카나)",
+    "id": "vir-26-cutiestreet",
     "year": 2026,
     "month": 2,
     "country": "JP",
-    "macro": "anime",
+    "title": "かわいいだけじゃだめですか? (귀엽기만 하면 안 되나요?)",
+    "artist": "CUTIE STREET",
     "genreGroup": "jpidol",
+    "macro": "anime",
     "isChartTop": true,
-    "isCurated": true,
+    "note": "일본 틱톡·유튜브 숏츠 10억 뷰 돌파! 아이돌 밈 챌린지 신드롬.",
+    "query": "CUTIE STREET かわいいだけじゃだめですか Official MV",
     "tags": [
       "#숏츠유행",
-      "#성우노래",
-      "#떼창근본"
+      "#걸그룹",
+      "#떼창근본",
+      "#차트1위"
     ],
-    "note": "🎤 K-Pop 아이돌들까지 전부 따라한 2025~26 최강 밈! 성우 라이브 콜 떼창의 정수.",
-    "query": "AiScReam 愛スクリ～ム live",
     "branches": []
   },
   {
