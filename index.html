@@ -1001,8 +1001,62 @@
     .search-item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-soft); cursor: pointer; }
     .search-item:hover { border-color: var(--jp); }
 
+    /* ================= MACRO CATEGORY LENS BAR ================= */
+    .macro-bar {
+      position: fixed;
+      top: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 98;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 8px;
+      box-shadow: var(--shadow-sm);
+      max-width: 94vw;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .macro-bar::-webkit-scrollbar { display: none; }
+
+    .macro-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-sub);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.16s ease;
+    }
+
+    .macro-btn:hover { background: var(--border); color: var(--ink); }
+    .macro-btn.active { background: var(--ink); color: var(--bg); }
+    .macro-btn.active[data-macro="chart"] { background: var(--gold); color: #fff; }
+    .macro-btn.active[data-macro="kpop"] { background: var(--kr); color: #fff; }
+    .macro-btn.active[data-macro="jband"] { background: var(--jrock); color: #fff; }
+    .macro-btn.active[data-macro="anime"] { background: var(--jp); color: #fff; }
+
+    .macro-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      opacity: 0.78;
+    }
+
     .toast {
-      position: fixed; top: 64px; left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 150;
+      position: fixed; top: 110px; left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 150;
       background: var(--ink); color: var(--bg); padding: 7px 15px; border-radius: 999px; font-size: 12px; font-weight: 700;
       opacity: 0; pointer-events: none; transition: all 0.25s ease; box-shadow: var(--shadow-md); white-space: nowrap;
     }
@@ -1056,6 +1110,15 @@
       <button class="icon-btn" id="btnThemeToggle" title="라이트/다크 전환">🌙</button>
     </div>
   </header>
+
+  <!-- MACRO CATEGORY LENS BAR (차트 상위 / 한국 대중가요 / 일본 밴드 / 일본 애니 분리!) -->
+  <nav class="macro-bar" id="macroBar">
+    <button class="macro-btn active" data-macro="all">전체 <span class="macro-count" id="cnt-all">…</span></button>
+    <button class="macro-btn" data-macro="chart">🏆 차트 상위 <span class="macro-count" id="cnt-chart">…</span></button>
+    <button class="macro-btn" data-macro="kpop">🇰🇷 대중가요 <span class="macro-count" id="cnt-kpop">…</span></button>
+    <button class="macro-btn" data-macro="jband">🎸 일본 밴드 <span class="macro-count" id="cnt-jband">…</span></button>
+    <button class="macro-btn" data-macro="anime">🎬 일본 애니 <span class="macro-count" id="cnt-anime">…</span></button>
+  </nav>
 
   <div class="toast" id="toast"></div>
   <div class="file-banner" id="fileBanner">
