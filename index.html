@@ -982,6 +982,37 @@
     .time-row { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: var(--ink-faint); }
     .player-status-badge { font-size: 10px; font-weight: 700; padding: 3.5px 8px; border-radius: 8px; background: var(--surface-soft); border: 1px solid var(--border); color: var(--ink-sub); white-space: nowrap; }
 
+    /* 3-Mode Playback Switcher (인앱 YT / 무광고 30s / 프리미엄 팝아웃 창) */
+    .play-mode-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+
+    .play-mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-sub);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 4px 7px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      font-family: inherit;
+      transition: all 0.14s;
+    }
+
+    .play-mode-btn:hover { color: var(--ink); }
+    .play-mode-btn.active { background: var(--ink); color: var(--bg); }
+    .play-mode-btn.active[data-mode="popout"] { background: #E62117; color: #fff; }
+    .play-mode-btn.active[data-mode="preview"] { background: var(--mint); color: #fff; }
+
     /* ================= ZOOM CONTROLS, MODAL, TOAST ================= */
     .canvas-controls { position: fixed; left: 16px; bottom: 206px; z-index: 95; display: flex; flex-direction: column; gap: 6px; }
     .zoom-btn {
@@ -1189,8 +1220,13 @@
           <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
           <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">--:--</span></div>
         </div>
-        <span class="player-status-badge" id="playerSourceBadge">∞ YouTube 무한파생</span>
-        <a class="mini-action yt" id="playerYtLink" href="https://www.youtube.com" target="_blank" rel="noopener">↗ 새 탭</a>
+        <div class="play-mode-group" id="playModeGroup" title="재생 방식 전환: 인앱 YT / 무광고 30초 / 유튜브 프리미엄 미니 팝아웃 창">
+          <button class="play-mode-btn active" data-mode="embed" title="페이지 안 작은 유튜브 플레이어로 재생">▶ 인앱</button>
+          <button class="play-mode-btn" data-mode="preview" title="광고 0초! 30초 음원 미리듣기로 빠르게 탐색">🎧 무광고 30s</button>
+          <button class="play-mode-btn" data-mode="popout" title="실제 youtube.com 미니 창 1개를 재사용 (YouTube Premium 광고 0%)">🪟 프리미엄창</button>
+        </div>
+        <span class="player-status-badge" id="playerSourceBadge">YouTube</span>
+        <a class="mini-action yt" id="playerYtLink" href="https://www.youtube.com" target="_blank" rel="noopener">↗</a>
       </div>
     </section>
   </footer>

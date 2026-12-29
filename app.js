@@ -76,7 +76,10 @@ const state = {
   loadingBranchIds: new Set(),
   customBranches: {},
   playingCardId: null,
-  playingMode: null,                // 'youtube' | 'audio'
+  playingMode: null,                // 'youtube' | 'audio' | 'popout'
+  preferredPlayMode: (function () {
+    try { return localStorage.getItem('md_play_mode') || 'embed'; } catch { return 'embed'; }
+  })(),                             // 'embed' | 'preview' | 'popout'
   isPlaying: false,
   mediaCache: {},
   hydratingIds: new Set(),
@@ -656,8 +659,53 @@ async function activateCardAndCascade(card, { slotId = null, side = 'right', dep
   }
 }
 
+let ytPopoutWin = null;
+function openPopoutYouTube(url) {
+  const w = 460;
+  const h = 330;
+  const left = Math.max(20, (window.screen?.availWidth || 1280) - w - 24);
+  const top = Math.max(40, (window.screen?.availHeight || 800) - h - 64);
+  const features = `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`;
+  ytPopoutWin = window.open(url, 'musicdrift_yt_popout', features);
+  if (!ytPopoutWin) {
+    showToast('브라우저 주소창 우측에서 [팝업 허용]을 켜면 프리미엄 미니 창이 열려요!');
+    return false;
+  }
+  try { ytPopoutWin.focus(); } catch {}
+  return true;
+}
+
+function syncPlayModeButtons() {
+  document.querySelectorAll('.play-mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === state.preferredPlayMode);
+  });
+}
+
+document.querySelectorAll('.play-mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.mode;
+    state.preferredPlayMode = mode;
+    try { localStorage.setItem('md_play_mode', mode); } catch {}
+    syncPlayModeButtons();
+
+    if (mode === 'embed') showToast('▶ 인앱 유튜브 플레이어 모드로 전환했어요.');
+    else if (mode === 'preview') showToast('🎧 광고 없는 30초 빠른 미리듣기 모드로 전환했어요!');
+    else if (mode === 'popout') showToast('🪟 프리미엄 미니 팝아웃 창 모드! 카드를 누르면 작은 유튜브 창 1개에서 무광고 풀곡이 바뀝니다.');
+
+    // Immediately switch currently selected song to the newly chosen playback mode!
+    if (state.playingCardId) {
+      const curCard = TRACK_BY_ID.get(state.playingCardId) || renderedCardsMap.get(state.playingCardId)?.card;
+      if (curCard) {
+        state.playingCardId = null; // Force replay in new mode
+        playCardMedia(curCard);
+      }
+    }
+  });
+});
+syncPlayModeButtons();
+
 async function playCardMedia(card) {
-  if (state.playingCardId === card.id && state.isPlaying) return;
+  if (state.playingCardId === card.id && state.isPlaying && state.preferredPlayMode !== 'popout') return;
 
   stopAllPlayback();
   state.playingCardId = card.id;
@@ -668,13 +716,73 @@ async function playCardMedia(card) {
   playerArtist.textContent = `${card.artist} · ${dateText}`;
   if (card.artwork) playerArt.src = card.artwork;
   playerYtLink.href = getYouTubeUrl(card);
-  playerSourceBadge.textContent = '음원 불러오는 중...';
   progressFill.style.width = '0%';
   timeCur.textContent = '0:00';
   timeDur.textContent = card.duration || '--:--';
   updatePlayingUI();
 
-  // 1) Try YouTube MV (pre-baked staticDb OR live localhost /api/yt)
+  // MODE A: 🪟 YouTube Premium Mini Popout Window (1st-party youtube.com -> 0% ads with user's YouTube Premium!)
+  if (state.preferredPlayMode === 'popout') {
+    ytFloatPlayer.classList.add('hidden-empty');
+    state.playingMode = 'popout';
+    const knownVid = state.mediaCache[card.id]?.videoId || card.videoId;
+    const directUrl = knownVid
+      ? `https://www.youtube.com/watch?v=${knownVid}`
+      : `https://www.youtube.com/results?search_query=${encodeURIComponent(card.query || `${card.artist} ${card.title}`)}`;
+    const opened = openPopoutYouTube(directUrl);
+    if (opened) {
+      state.isPlaying = true;
+      playerSourceBadge.textContent = '🪟 프리미엄 창 재생 중';
+    } else {
+      playerSourceBadge.textContent = '팝업 허용 필요';
+    }
+    updatePlayingUI();
+    // If we didn't have videoId yet on localhost, resolve & update popout to exact watch URL
+    if (!knownVid && opened) {
+      const m = await resolveCardMedia(card, true);
+      if (m?.videoId && state.playingCardId === card.id && ytPopoutWin && !ytPopoutWin.closed) {
+        ytPopoutWin.location.href = `https://www.youtube.com/watch?v=${m.videoId}`;
+        playerYtLink.href = `https://www.youtube.com/watch?v=${m.videoId}`;
+      }
+    }
+    return;
+  }
+
+  // MODE B: 🎧 Ad-Free Fast 30s Preview (Deezer JSONP — zero YouTube ads!)
+  if (state.preferredPlayMode === 'preview') {
+    ytFloatPlayer.classList.add('hidden-empty');
+    playerSourceBadge.textContent = '무광고 30s 불러오는 중...';
+    let dzTrack = null;
+    if (card.deezerId) {
+      dzTrack = await fetchDeezerJSONP(`https://api.deezer.com/track/${card.deezerId}`);
+    }
+    if (!dzTrack?.preview) {
+      const qClean = `${card.artist.split('(')[0].trim()} ${card.title.split('(')[0].trim()}`;
+      const dzSearch = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(qClean)}&limit=1`);
+      dzTrack = dzSearch?.data?.[0] || null;
+    }
+    if (state.playingCardId !== card.id) return;
+    if (dzTrack?.preview) {
+      state.playingMode = 'audio';
+      if (dzTrack.album?.cover_big && !card.artwork) playerArt.src = dzTrack.album.cover_big;
+      try {
+        previewAudio.src = dzTrack.preview;
+        previewAudio.load();
+        await previewAudio.play();
+        state.isPlaying = true;
+        playerSourceBadge.textContent = '🎧 무광고 30s 재생 중';
+      } catch {
+        state.isPlaying = false;
+        playerSourceBadge.textContent = '▶ 클릭해서 재생';
+      }
+      updatePlayingUI();
+      return;
+    }
+    showToast('이 곡은 30초 미리듣기가 없어 인앱 YouTube로 재생합니다.');
+  }
+
+  // MODE C (Default): ▶ In-App YouTube MV Embed + automatic Deezer 30s fallback
+  playerSourceBadge.textContent = 'YouTube 불러오는 중...';
   const media = await resolveCardMedia(card, true);
   if (state.playingCardId !== card.id) return;
 
@@ -690,7 +798,7 @@ async function playCardMedia(card) {
     return;
   }
 
-  // 2) Static GitHub Pages instant fallback: fresh Deezer 30s MP3 preview via CORS-free JSONP!
+  // Fallback to Deezer 30s preview if no YouTube videoId on static host
   ytFloatPlayer.classList.add('hidden-empty');
   let dzTrack = null;
   if (card.deezerId) {
@@ -712,7 +820,7 @@ async function playCardMedia(card) {
       previewAudio.load();
       await previewAudio.play();
       state.isPlaying = true;
-      playerSourceBadge.textContent = '30s 미리듣기 · ↗ YouTube';
+      playerSourceBadge.textContent = '🎧 무광고 30s 재생 중';
     } catch {
       state.isPlaying = false;
       playerSourceBadge.textContent = '▶ 클릭해서 재생';
