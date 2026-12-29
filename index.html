@@ -270,123 +270,134 @@
 
     @keyframes drawLine { to { stroke-dashoffset: 0; } }
 
-    /* ================= ELECTRIC AUTO-DRIFT FLOW ================= */
-    .electric-aura {
+    /* ================= TRENDY MINIMALIST LIGHT-STREAM AUTO-DRIFT ================= */
+    .flow-track-glow {
       fill: none;
-      stroke: #38BDF8;
-      stroke-width: 8;
+      stroke: rgba(255, 94, 126, 0.20);
+      stroke-width: 5.5;
       stroke-linecap: round;
-      opacity: 0.28;
-      filter: url(#electricGlow);
-      animation: electricPulse 1.55s ease-in-out infinite;
     }
 
-    .electric-bolt {
+    body.dark .flow-track-glow {
+      stroke: rgba(255, 118, 148, 0.24);
+    }
+
+    .flow-pulse-stream {
       fill: none;
-      stroke: #0EA5E9;
-      stroke-width: 3.2;
+      stroke: #FF5E7E;
+      stroke-width: 2.3;
       stroke-linecap: round;
-      stroke-dasharray: 14 10 4 10;
-      filter: url(#electricGlow);
-      animation: electricStream 0.85s linear infinite;
+      stroke-dasharray: 26 74;
+      opacity: 0.92;
+      animation: flowBeam 2.0s linear infinite;
     }
 
-    body.dark .electric-bolt {
-      stroke: #38BDF8;
+    body.dark .flow-pulse-stream {
+      stroke: #FF7A96;
     }
 
-    .electric-live-in {
+    .flow-live-in {
       fill: none;
-      stroke: #FF8A3D;
-      stroke-width: 3.1;
+      stroke: rgba(255, 107, 138, 0.48);
+      stroke-width: 2.4;
       stroke-linecap: round;
-      stroke-dasharray: 10 8;
-      opacity: 0.86;
-      filter: url(#electricGlow);
-      animation: electricStreamIn 1.15s linear infinite;
     }
 
-    .electric-spark {
+    .flow-comet-halo {
+      fill: rgba(255, 94, 126, 0.28);
+    }
+
+    .flow-comet-core {
       fill: #FFFFFF;
-      stroke: #0EA5E9;
-      stroke-width: 2;
-      filter: url(#electricGlow);
+      stroke: #FF5E7E;
+      stroke-width: 1.5;
     }
 
-    @keyframes electricStream {
-      from { stroke-dashoffset: 38; }
+    @keyframes flowBeam {
+      from { stroke-dashoffset: 100; }
       to { stroke-dashoffset: 0; }
-    }
-
-    @keyframes electricStreamIn {
-      from { stroke-dashoffset: 18; }
-      to { stroke-dashoffset: 0; }
-    }
-
-    @keyframes electricPulse {
-      0%, 100% { opacity: 0.20; stroke-width: 7; }
-      50% { opacity: 0.44; stroke-width: 10; }
     }
 
     .edge-label.electric-next-label {
-      border-color: #0EA5E9;
-      color: #0284C7;
-      box-shadow: 0 0 0 2.5px rgba(14, 165, 233, 0.22), var(--shadow-sm);
+      pointer-events: auto;
+      cursor: pointer;
+      border-color: rgba(255, 94, 126, 0.55);
+      color: var(--kr);
+      background: var(--surface);
+      box-shadow: 0 2px 10px rgba(255, 79, 120, 0.12);
       opacity: 1 !important;
+      transition: transform 0.15s ease, border-color 0.15s ease;
     }
 
-    body.dark .edge-label.electric-next-label {
-      border-color: #38BDF8;
-      color: #38BDF8;
-      box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.28), var(--shadow-sm);
+    .edge-label.electric-next-label:hover {
+      transform: translate(-50%, -50%) scale(1.04);
+      border-color: var(--kr);
     }
 
-    .card-slot.is-next-up { z-index: 36; opacity: 1 !important; filter: none !important; }
+    /* Next queued card stays calm & understated — only the light-stream points to it */
+    .card-slot.is-next-up { z-index: 32; opacity: 0.96 !important; filter: none !important; }
     .card-slot.is-next-up .music-card {
-      border-color: #0EA5E9;
-      box-shadow: 0 0 0 2.5px rgba(14, 165, 233, 0.26), 0 14px 32px rgba(14, 165, 233, 0.16);
-      animation: nextCardCharge 2.1s ease-in-out infinite;
+      border-color: rgba(255, 94, 126, 0.34);
+      box-shadow: var(--shadow-md);
     }
 
-    @keyframes nextCardCharge {
-      0%, 100% { box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.22), 0 12px 26px rgba(14, 165, 233, 0.12); }
-      50% { box-shadow: 0 0 0 3.5px rgba(56, 189, 248, 0.42), 0 16px 36px rgba(14, 165, 233, 0.24); }
+    /* NOW PLAYING card commands unmistakable Hero Focus! */
+    .card-slot.playing-slot { z-index: 46; opacity: 1 !important; filter: none !important; }
+    .card-slot.playing-slot .music-card,
+    .music-card.is-playing {
+      border-color: var(--kr) !important;
+      transform: scale(1.045);
+      box-shadow: 0 0 0 3px rgba(255, 79, 120, 0.22), 0 22px 52px rgba(255, 79, 120, 0.20) !important;
     }
-
+    .card-slot.playing-slot .music-card:hover,
+    .music-card.is-playing:hover {
+      transform: scale(1.052) translateY(-2px);
+    }
     .music-card.is-playing.electric-active {
-      animation: playingCharge 1.8s ease-in-out infinite;
+      animation: nowPlayingBreath 2.6s ease-in-out infinite;
     }
 
-    @keyframes playingCharge {
-      0%, 100% { box-shadow: 0 0 0 3px rgba(255, 122, 47, 0.30), 0 16px 38px rgba(255, 122, 47, 0.16); }
-      50% { box-shadow: 0 0 0 4.5px rgba(56, 189, 248, 0.38), 0 20px 44px rgba(14, 165, 233, 0.22); }
+    @keyframes nowPlayingBreath {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(255, 79, 120, 0.22), 0 20px 46px rgba(255, 79, 120, 0.18); }
+      50% { box-shadow: 0 0 0 5px rgba(255, 110, 128, 0.32), 0 26px 58px rgba(255, 79, 120, 0.26); }
     }
 
-    .next-up-badge {
+    .now-playing-badge {
       position: absolute;
-      top: -11px;
-      right: 12px;
-      z-index: 10;
+      top: -16px;
+      left: 14px;
+      z-index: 12;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 3px 9px;
+      gap: 6px;
+      padding: 3.5px 10px;
       border-radius: 999px;
-      background: linear-gradient(135deg, #0EA5E9, #2563EB);
+      background: linear-gradient(135deg, #FF4F78, #FF7A2F);
       color: #FFFFFF;
       font-size: 10px;
       font-weight: 800;
-      letter-spacing: 0.01em;
-      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.42);
-      border: 1.5px solid rgba(255, 255, 255, 0.85);
-      cursor: pointer;
-      font-family: inherit;
-      transition: transform 0.15s ease;
+      letter-spacing: 0.02em;
+      box-shadow: 0 6px 16px rgba(255, 79, 120, 0.38);
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+      pointer-events: none;
     }
 
-    .next-up-badge:hover {
-      transform: scale(1.06);
+    .now-playing-badge .np-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1.5px;
+      height: 9px;
     }
+
+    .now-playing-badge .np-bars span {
+      width: 2px;
+      background: #fff;
+      border-radius: 2px;
+      animation: eqBounce 0.75s ease-in-out infinite alternate;
+    }
+    .now-playing-badge .np-bars span:nth-child(1) { height: 4px; animation-delay: 0s; }
+    .now-playing-badge .np-bars span:nth-child(2) { height: 9px; animation-delay: 0.18s; }
+    .now-playing-badge .np-bars span:nth-child(3) { height: 6px; animation-delay: 0.36s; }
 
     .edge-labels-layer {
       position: absolute;
@@ -1275,13 +1286,13 @@
       transition: all 0.14s ease;
     }
 
-    .ctrl-next:hover { border-color: #0EA5E9; color: #0284C7; background: rgba(14, 165, 233, 0.12); }
+    .ctrl-next:hover { border-color: var(--kr); color: var(--kr); background: var(--kr-soft); }
 
     .auto-drift-btn {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 4.5px 9px;
+      gap: 5px;
+      padding: 4.5px 10px;
       border-radius: 9px;
       border: 1.5px solid var(--border-strong);
       background: var(--surface-soft);
@@ -1303,22 +1314,21 @@
     }
 
     .auto-drift-btn.active {
-      border-color: #0EA5E9;
-      background: rgba(14, 165, 233, 0.14);
-      color: #0284C7;
-      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.14);
+      border-color: rgba(255, 79, 120, 0.50);
+      background: var(--kr-soft);
+      color: var(--kr);
     }
 
     body.dark .auto-drift-btn.active {
-      border-color: #38BDF8;
-      background: rgba(56, 189, 248, 0.18);
-      color: #38BDF8;
+      border-color: rgba(255, 107, 138, 0.55);
+      background: rgba(255, 107, 138, 0.18);
+      color: #FF8AA4;
     }
 
     .auto-drift-btn.active .auto-dot {
-      background: #0EA5E9;
-      box-shadow: 0 0 6px #38BDF8;
-      animation: dotPulse 1.4s ease-in-out infinite;
+      background: var(--kr);
+      box-shadow: 0 0 6px rgba(255, 79, 120, 0.6);
+      animation: dotPulse 1.8s ease-in-out infinite;
     }
 
     @keyframes dotPulse {
@@ -1574,9 +1584,9 @@
           <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
           <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">--:--</span></div>
         </div>
-        <button class="auto-drift-btn active" id="btnAutoDrift" title="곡이 끝나면 전류가 흐르는 다음 가지로 자동 이어듣기 (ON/OFF)">
+        <button class="auto-drift-btn active" id="btnAutoDrift" title="곡이 끝나면 빛줄기가 흐르는 다음 가지로 자동 이어듣기 (ON/OFF)">
           <span class="auto-dot"></span>
-          <span id="autoDriftText">⚡ 자동재생 ON</span>
+          <span id="autoDriftText">자동재생 ON</span>
         </button>
         <div class="play-mode-group" id="playModeGroup" title="재생 방식 전환: 인앱 YT / 무광고 30초 / 유튜브 프리미엄 미니 팝아웃 창">
           <button class="play-mode-btn active" data-mode="embed" title="페이지 안 작은 유튜브 플레이어로 재생">▶ 인앱</button>

@@ -1137,7 +1137,7 @@ function clearAutoDriftTimer() {
 function syncAutoDriftButton() {
   if (!btnAutoDrift) return;
   btnAutoDrift.classList.toggle('active', state.autoDriftEnabled);
-  if (autoDriftText) autoDriftText.textContent = state.autoDriftEnabled ? '⚡ 자동재생 ON' : '⚡ 자동재생 OFF';
+  if (autoDriftText) autoDriftText.textContent = state.autoDriftEnabled ? '자동재생 ON' : '자동재생 OFF';
 }
 
 function computeNextAutoTarget() {
@@ -1184,23 +1184,40 @@ function cycleNextBranchChoice(fromCardId) {
 
 function updateElectricFlowOverlay() {
   edgesLayer.querySelectorAll('.electric-overlay-group').forEach(n => n.remove());
-  edgeLabelsLayer.querySelectorAll('.edge-label.electric-next-label').forEach(n => n.classList.remove('electric-next-label'));
+  edgeLabelsLayer.querySelectorAll('.edge-label.electric-next-label').forEach(n => {
+    n.classList.remove('electric-next-label');
+    n.onclick = null;
+    n.title = '';
+  });
   nodesLayer.querySelectorAll('.card-slot.is-next-up').forEach(n => n.classList.remove('is-next-up'));
-  nodesLayer.querySelectorAll('.next-up-badge').forEach(n => n.remove());
+  nodesLayer.querySelectorAll('.now-playing-badge').forEach(n => n.remove());
 
-  if (!state.autoDriftEnabled || !state.playingCardId) return;
+  if (!state.playingCardId) return;
 
-  const group = createSvgEl('g', { class: 'electric-overlay-group' });
-
-  // 1) Incoming subtle live energy wire into currently playing card (if depth >= 2)
-  edgesLayer.querySelectorAll(`.drift-curve[data-child-id="${CSS.escape(state.playingCardId)}"]`).forEach(incomingCurve => {
-    const dIn = incomingCurve.getAttribute('d');
-    if (dIn) {
-      group.appendChild(createSvgEl('path', { d: dIn, class: 'electric-live-in' }));
+  // 0) Always give the NOW PLAYING card the unmistakable hero badge!
+  nodesLayer.querySelectorAll(`.music-card[data-card-id="${CSS.escape(state.playingCardId)}"]`).forEach(playingEl => {
+    const pSlot = playingEl.closest('.card-slot');
+    if (pSlot) {
+      const np = document.createElement('div');
+      np.className = 'now-playing-badge';
+      np.innerHTML = `<span class="np-bars"><span></span><span></span><span></span></span><span>재생 중</span>`;
+      pSlot.appendChild(np);
     }
   });
 
-  // 2) Outgoing vivid electric current wire from currently playing card -> NEXT queued branch card!
+  if (!state.autoDriftEnabled) return;
+
+  const group = createSvgEl('g', { class: 'electric-overlay-group' });
+
+  // 1) Calm warm hairline flowing into currently playing card (if depth >= 2)
+  edgesLayer.querySelectorAll(`.drift-curve[data-child-id="${CSS.escape(state.playingCardId)}"]`).forEach(incomingCurve => {
+    const dIn = incomingCurve.getAttribute('d');
+    if (dIn) {
+      group.appendChild(createSvgEl('path', { d: dIn, class: 'flow-live-in' }));
+    }
+  });
+
+  // 2) Trendy minimalist light-stream gliding from NOW PLAYING -> NEXT branch (no loud badge on next card!)
   const target = computeNextAutoTarget();
   if (target) {
     edgesLayer.querySelectorAll(
@@ -1208,45 +1225,43 @@ function updateElectricFlowOverlay() {
     ).forEach(outCurve => {
       const d = outCurve.getAttribute('d');
       if (d) {
-        group.appendChild(createSvgEl('path', { d, class: 'electric-aura' }));
-        group.appendChild(createSvgEl('path', { d, class: 'electric-bolt' }));
+        group.appendChild(createSvgEl('path', { d, class: 'flow-track-glow' }));
+        group.appendChild(createSvgEl('path', { d, class: 'flow-pulse-stream' }));
 
-        // Two staggered glowing electric sparks racing along the exact Bezier wire!
-        [0, 0.78].forEach((delaySec, idx) => {
-          const spark = createSvgEl('circle', { r: idx === 0 ? 4.6 : 3.1, class: 'electric-spark' });
-          const motion = createSvgEl('animateMotion', {
-            dur: '1.55s',
-            begin: `${delaySec}s`,
-            repeatCount: 'indefinite',
-            path: d
-          });
-          spark.appendChild(motion);
-          group.appendChild(spark);
-        });
+        // Sleek single luminous pearl/comet gliding smoothly along the curve
+        const comet = createSvgEl('g', {});
+        comet.appendChild(createSvgEl('circle', { r: 5.5, class: 'flow-comet-halo' }));
+        comet.appendChild(createSvgEl('circle', { r: 2.5, class: 'flow-comet-core' }));
+        comet.appendChild(createSvgEl('animateMotion', {
+          dur: '2.1s',
+          repeatCount: 'indefinite',
+          calcMode: 'spline',
+          keyTimes: '0;1',
+          keySplines: '0.42 0 0.58 1',
+          path: d
+        }));
+        group.appendChild(comet);
       }
     });
 
+    // Edge label softly tinted; clicking it cycles next sibling branch unobtrusively
     edgeLabelsLayer.querySelectorAll(
       `.edge-label[data-parent-id="${CSS.escape(target.fromId)}"][data-child-id="${CSS.escape(target.toId)}"]`
-    ).forEach(outLabel => outLabel.classList.add('electric-next-label'));
-
-    // Highlight NEXT queued card + clickable "⚡ 다음 재생" pill (click to cycle sibling target!)
-    nodesLayer.querySelectorAll(`.music-card[data-card-id="${CSS.escape(target.toId)}"]`).forEach(nextCardEl => {
-      const nextSlot = nextCardEl.closest('.card-slot');
-      if (nextSlot) {
-        nextSlot.classList.add('is-next-up');
-        const badge = document.createElement('button');
-        badge.className = 'next-up-badge';
-        badge.textContent = target.siblings.length > 1 ? '⚡ 다음 재생 ↻' : '⚡ 다음 재생';
-        badge.title = target.siblings.length > 1
-          ? '이 곡이 끝나면 자동으로 재생됩니다 (클릭하면 다른 가지로 다음 순서 변경)'
-          : '이 곡이 끝나면 자동으로 재생됩니다';
-        badge.addEventListener('click', (e) => {
+    ).forEach(outLabel => {
+      outLabel.classList.add('electric-next-label');
+      if (target.siblings.length > 1) {
+        outLabel.title = '클릭하면 다음 자동재생 가지를 바꿀 수 있어요';
+        outLabel.onclick = (e) => {
           e.stopPropagation();
           cycleNextBranchChoice(target.fromId);
-        });
-        nextSlot.appendChild(badge);
+        };
       }
+    });
+
+    // Next card stays calm and subtle — only gentle hairline border, zero loud badge!
+    nodesLayer.querySelectorAll(`.music-card[data-card-id="${CSS.escape(target.toId)}"]`).forEach(nextCardEl => {
+      const nextSlot = nextCardEl.closest('.card-slot');
+      if (nextSlot) nextSlot.classList.add('is-next-up');
     });
   }
 
