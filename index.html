@@ -498,9 +498,52 @@
     }
 
     /* ================= CARD SLOTS & FAN-OUT ANIMATION ================= */
-    .card-slot { position: absolute; width: 296px; z-index: 15; }
+    .card-slot {
+      position: absolute;
+      width: 296px;
+      z-index: 15;
+      transition: opacity 0.34s ease, filter 0.34s ease;
+    }
     .card-slot.playing-slot { z-index: 38; }
     .card-slot.focused-slot { z-index: 30; }
+    .card-slot.is-focus-hero { z-index: 44; }
+    .card-slot.is-focus-child { z-index: 34; }
+
+    /* Gentle Focus Spotlight: clicked card subtly lifts, distant areas softly recede */
+    .card-slot.is-focus-hero .music-card {
+      transform: scale(1.045);
+      box-shadow: 0 22px 54px rgba(18, 16, 24, 0.22), 0 0 0 2.5px rgba(255, 122, 47, 0.28);
+    }
+    .card-slot.is-focus-hero .music-card:hover {
+      transform: scale(1.055) translateY(-2px);
+    }
+    .world.focus-mode-active .card-slot:not(.is-focus-hero):not(.is-focus-child) {
+      opacity: 0.58;
+      filter: saturate(0.82);
+    }
+    .world.focus-mode-active .card-slot:not(.is-focus-hero):not(.is-focus-child):hover {
+      opacity: 0.96;
+      filter: none;
+    }
+    .world.focus-mode-active .drift-curve:not(.focus-edge) {
+      opacity: 0.28;
+    }
+    .world.focus-mode-active .drift-curve.focus-edge {
+      opacity: 1;
+      stroke-width: 2.9;
+    }
+    .world.focus-mode-active .edge-label:not(.focus-label) {
+      opacity: 0.48;
+      transition: opacity 0.34s ease;
+    }
+    .world.focus-mode-active .spine-node,
+    .world.focus-mode-active .spine-month-node {
+      opacity: 0.62;
+      transition: opacity 0.34s ease;
+    }
+    .world.focus-mode-active .spine-node:hover {
+      opacity: 1;
+    }
 
     .card-slot.cascade-in {
       animation: cascadeFan 0.44s cubic-bezier(0.22, 1.28, 0.36, 1) both;

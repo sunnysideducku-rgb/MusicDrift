@@ -63,6 +63,9 @@ const state = {
   panX: 0,
   panY: 0,
   scale: 0.78,
+  overviewScale: 0.78,
+  focusedCardId: null,
+  isFocusZoomed: false,
   macroFilter: 'all',               // 'all' | 'chart' | 'kpop' | 'jband' | 'anime'
   activeSlotId: null,
   activeCatFilter: 'all',
@@ -229,6 +232,7 @@ function toggleYearMonths(era) {
   }
   renderWorld();
   renderFloatingStrip();
+  clearFocusStateOnly();
   const pos = eraYPositions.get(era.id);
   if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, Math.min(state.scale, 0.80));
 }
@@ -401,6 +405,7 @@ previewAudio.addEventListener('ended', () => {
   if (state.playingMode !== 'audio') return;
   state.isPlaying = false;
   updatePlayingUI();
+  applyFocusSpotlightClasses();
 });
 
 document.getElementById('btnYtSwap').addEventListener('click', () => {
@@ -647,12 +652,7 @@ async function sproutTagBranch(card, tag, side, depth) {
   state.expandedIds.add(card.id);
   playCascadeSfx([540, 680, 840]);
   renderWorld(card.id);
-
-  const info = renderedCardsMap.get(card.id);
-  if (info) {
-    const shiftX = side === 'right' ? 260 : -260;
-    smoothPanToWorldPoint(info.x + 148 + shiftX, info.y + 95);
-  }
+  focusOnCard(card, side);
   showToast(`🔥 ${tag} 가지 ${spawned.length}곡 펼침! (앞으로 ${tag} 비중이 더 높아집니다)`);
 }
 
@@ -790,12 +790,7 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
   state.expandedIds.add(card.id);
   playCascadeSfx([500, 640, 790]);
   renderWorld(card.id);
-
-  const info = renderedCardsMap.get(card.id);
-  if (info) {
-    const shiftX = side === 'right' ? 260 : -260;
-    smoothPanToWorldPoint(info.x + 148 + shiftX, info.y + 85);
-  }
+  focusOnCard(card, side);
   showToast(`🌿 ${depth + 1}단계 파생 카드 ${spawned.length}장이 옆으로 펼쳐졌어요!`);
 }
 
@@ -850,12 +845,10 @@ async function activateCardAndCascade(card, { slotId = null, side = 'right', dep
     state.expandedIds.add(card.id);
     playCascadeSfx([460, 580, 720]);
     renderWorld(card.id);
-    if (autoPan) {
-      const info = renderedCardsMap.get(card.id);
-      if (info) smoothPanToWorldPoint(info.x + 148 + (side === 'right' ? 240 : -240), info.y + 85);
-    }
+    if (autoPan) focusOnCard(card, side);
   } else {
     renderWorld();
+    if (autoPan) focusOnCard(card, side);
     await sproutNextDepthCards(card, side, depth, false);
   }
 }
@@ -1031,6 +1024,7 @@ async function playCardMedia(card) {
     playerSourceBadge.textContent = '↗ 새 탭에서 YouTube 듣기';
   }
   updatePlayingUI();
+  applyFocusSpotlightClasses();
 }
 
 function updatePlayingUI() {
@@ -1432,6 +1426,7 @@ function renderWorld(cascadeOriginId = null) {
   });
 
   updatePlayingUI();
+  applyFocusSpotlightClasses();
 }
 
 function renderSideSlotWithSpurs(stack, eraCenterY, cascadeOriginId) {
@@ -1562,7 +1557,8 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     const isNew = cascadeOriginId === parentCard.id;
     const curve = createSvgEl('path', {
       d: `M ${startX} ${startY} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${endX} ${endY}`,
-      class: `drift-curve${isNew ? ' animate-draw' : ''}${state.playingCardId === branch.card.id ? ' active-path' : ''}`
+      class: `drift-curve${isNew ? ' animate-draw' : ''}${state.playingCardId === branch.card.id ? ' active-path' : ''}`,
+      'data-parent-id': parentCard.id
     });
     if (isNew) curve.style.animationDelay = `${i * 80}ms`;
     edgesLayer.appendChild(curve);
@@ -1571,6 +1567,7 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     const midY = 0.125 * startY + 0.375 * c1y + 0.375 * c2y + 0.125 * endY;
     const lbl = document.createElement('div');
     lbl.className = `edge-label ${branch.edgeClass || ''}`;
+    lbl.dataset.parentId = parentCard.id;
     lbl.style.left = `${midX}px`;
     lbl.style.top = `${midY}px`;
     if (isNew) lbl.style.animationDelay = `${i * 80 + 90}ms`;
@@ -1699,56 +1696,254 @@ function createSvgEl(tag, attrs) {
 }
 
 // =========================================================================
-// 8. CANVAS PAN / ZOOM, MACRO FILTER BAR & YEAR JUMPS
+// 8. CANVAS PAN / ZOOM, GENTLE CARD FOCUS SPOTLIGHT & DRAG-TO-UNZOOM
 // =========================================================================
 function applyTransform(smooth = false) {
-  world.style.transition = smooth ? 'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+  world.style.transition = smooth ? 'transform 0.50s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
   world.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
 }
 
-function smoothPanToWorldPoint(wx, wy, targetScale = state.scale) {
+function getOverviewScale() {
+  return viewport.clientWidth < 1200 ? 0.68 : 0.78;
+}
+
+function getYtRightSafe() {
+  if (state.preferredPlayMode !== 'embed') return 0;
+  if (ytFloatPlayer.classList.contains('audio-only')) return 0;
+  return viewport.clientWidth >= 1024 ? 320 : 0;
+}
+
+function getFocusScale() {
+  const usableW = viewport.clientWidth - getYtRightSafe();
+  if (usableW >= 1040) return 1.00;
+  if (usableW >= 880) return 0.94;
+  return 0.86;
+}
+
+let focusZoomAnimId = null;
+function cancelFocusZoomAnim() {
+  if (focusZoomAnimId) {
+    cancelAnimationFrame(focusZoomAnimId);
+    focusZoomAnimId = null;
+  }
+}
+
+function clearFocusStateOnly() {
+  cancelFocusZoomAnim();
+  state.isFocusZoomed = false;
+  state.focusedCardId = null;
+  applyFocusSpotlightClasses();
+}
+
+function applyFocusSpotlightClasses() {
+  const active = Boolean(state.isFocusZoomed && state.focusedCardId);
+  world.classList.toggle('focus-mode-active', active);
+
+  const childIds = new Set();
+  if (active) {
+    const heroInfo = renderedCardsMap.get(state.focusedCardId);
+    if (heroInfo?.card && state.expandedIds.has(heroInfo.card.id)) {
+      getAllBranches(heroInfo.card).forEach(b => { if (b.card) childIds.add(b.card.id); });
+    }
+  }
+
+  nodesLayer.querySelectorAll('.card-slot').forEach(slot => {
+    const mc = slot.querySelector('.music-card');
+    const cid = mc ? mc.dataset.cardId : null;
+    slot.classList.toggle('is-focus-hero', active && cid === state.focusedCardId);
+    slot.classList.toggle('is-focus-child', active && childIds.has(cid));
+  });
+
+  edgesLayer.querySelectorAll('.drift-curve').forEach(path => {
+    path.classList.toggle('focus-edge', active && path.dataset.parentId === state.focusedCardId);
+  });
+
+  edgeLabelsLayer.querySelectorAll('.edge-label').forEach(lbl => {
+    lbl.classList.toggle('focus-label', active && lbl.dataset.parentId === state.focusedCardId);
+  });
+}
+
+function focusOnCard(card, side = 'right') {
+  if (!card) return;
+  cancelFocusZoomAnim();
+  if (!state.isFocusZoomed) {
+    state.overviewScale = Math.min(state.scale, Math.max(getOverviewScale(), 0.82));
+  }
+  state.focusedCardId = card.id;
+  state.isFocusZoomed = true;
+  applyFocusSpotlightClasses();
+
+  const info = renderedCardsMap.get(card.id);
+  if (!info) return;
+  const targetScale = Math.max(state.scale, getFocusScale());
+  const hasOpenBranches = state.expandedIds.has(card.id) && getAllBranches(card).length > 0;
+  const shiftX = hasOpenBranches ? (side === 'right' ? 246 : -246) : 0;
+  const rightSafe = getYtRightSafe();
+  smoothPanToWorldPoint(info.x + CARD_W / 2 + shiftX, info.y + CARD_H / 2, targetScale, rightSafe);
+}
+
+let isPointerDown = false;
+let isDragging = false;
+let didDragPan = false;
+let pointerDownOnCard = false;
+let dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+let lastPointerX = 0, lastPointerY = 0;
+
+function animateScaleAnchored(targetScale, anchorX, anchorY, duration = 260) {
+  cancelFocusZoomAnim();
+  const startScale = state.scale;
+  if (Math.abs(targetScale - startScale) < 0.005) {
+    state.scale = targetScale;
+    applyTransform(false);
+    return;
+  }
+  const startTime = performance.now();
+  function step(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const nextScale = startScale + (targetScale - startScale) * eased;
+
+    const ax = isDragging ? lastPointerX : anchorX;
+    const ay = isDragging ? lastPointerY : anchorY;
+    const oldPanX = state.panX;
+    const oldPanY = state.panY;
+    const wx = (ax - oldPanX) / state.scale;
+    const wy = (ay - oldPanY) / state.scale;
+
+    state.scale = nextScale;
+    state.panX = ax - wx * nextScale;
+    state.panY = ay - wy * nextScale;
+    if (isDragging) {
+      panStartX += (state.panX - oldPanX);
+      panStartY += (state.panY - oldPanY);
+    }
+    applyTransform(false);
+
+    if (t < 1) focusZoomAnimId = requestAnimationFrame(step);
+    else focusZoomAnimId = null;
+  }
+  focusZoomAnimId = requestAnimationFrame(step);
+}
+
+function releaseFocusMode({ anchorX = viewport.clientWidth / 2, anchorY = viewport.clientHeight / 2, animateScale = true } = {}) {
+  if (!state.isFocusZoomed && !state.focusedCardId) return;
+  const wasZoomed = state.isFocusZoomed;
+  const targetOverview = Math.min(state.overviewScale || getOverviewScale(), getFocusScale() - 0.05);
+  state.isFocusZoomed = false;
+  state.focusedCardId = null;
+  applyFocusSpotlightClasses();
+
+  if (wasZoomed && animateScale && state.scale > targetOverview + 0.015) {
+    animateScaleAnchored(targetOverview, anchorX, anchorY, 260);
+  }
+}
+
+function smoothPanToWorldPoint(wx, wy, targetScale = state.scale, rightSafe = 0) {
+  cancelFocusZoomAnim();
   state.scale = targetScale;
-  const vw = viewport.clientWidth;
+  const usableW = Math.max(320, viewport.clientWidth - rightSafe);
   const topSafe = 108;
   const bottomSafe = 192;
   const usableH = viewport.clientHeight - topSafe - bottomSafe;
-  state.panX = vw / 2 - wx * state.scale;
+  state.panX = usableW / 2 - wx * state.scale;
   state.panY = topSafe + usableH / 2 - wy * state.scale;
   applyTransform(true);
 }
 
-let isDragging = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
-
 viewport.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('.music-card, .stack-under, .spine-node, .saved-badge')) return;
-  isDragging = true;
-  viewport.classList.add('panning');
-  dragStartX = e.clientX; dragStartY = e.clientY;
-  panStartX = state.panX; panStartY = state.panY;
-  viewport.setPointerCapture(e.pointerId);
+  if (e.button !== 0) return;
+  if (e.target.closest('a, button, input, .saved-badge')) return;
+  isPointerDown = true;
+  isDragging = false;
+  didDragPan = false;
+  pointerDownOnCard = Boolean(e.target.closest('.music-card, .stack-under, .spine-node'));
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+  panStartX = state.panX;
+  panStartY = state.panY;
 });
 
 viewport.addEventListener('pointermove', (e) => {
-  if (!isDragging) return;
+  if (!isPointerDown) return;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+  const dx = e.clientX - dragStartX;
+  const dy = e.clientY - dragStartY;
+
+  if (!isDragging) {
+    if (Math.hypot(dx, dy) < 6) return;
+    isDragging = true;
+    didDragPan = true;
+    viewport.classList.add('panning');
+    try { viewport.setPointerCapture(e.pointerId); } catch {}
+    if (state.isFocusZoomed) {
+      releaseFocusMode({ anchorX: e.clientX, anchorY: e.clientY, animateScale: true });
+    }
+  }
+
   state.panX = panStartX + (e.clientX - dragStartX);
   state.panY = panStartY + (e.clientY - dragStartY);
   applyTransform(false);
 });
 
-viewport.addEventListener('pointerup', () => { isDragging = false; viewport.classList.remove('panning'); });
+function finishPointerDrag(e) {
+  if (!isPointerDown) return;
+  const wasDragging = isDragging;
+  isPointerDown = false;
+  isDragging = false;
+  viewport.classList.remove('panning');
+  if (wasDragging) {
+    setTimeout(() => { didDragPan = false; }, 0);
+  } else if (!pointerDownOnCard && state.isFocusZoomed) {
+    // Clicking empty canvas space gently zooms back out to overview
+    releaseFocusMode({ anchorX: e.clientX, anchorY: e.clientY, animateScale: true });
+  }
+}
+viewport.addEventListener('pointerup', finishPointerDrag);
+viewport.addEventListener('pointercancel', finishPointerDrag);
 
+// Prevent accidental card click right after dragging on top of a card
+viewport.addEventListener('click', (e) => {
+  if (didDragPan) {
+    e.stopPropagation();
+    e.preventDefault();
+    didDragPan = false;
+  }
+}, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.isFocusZoomed) {
+    releaseFocusMode({ animateScale: true });
+  }
+});
+
+let wheelPanAccum = 0;
+let wheelPanResetTimer = null;
 viewport.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
+    clearFocusStateOnly();
     zoomAt(e.clientX, e.clientY, state.scale * (e.deltaY > 0 ? 0.92 : 1.08));
   } else {
     state.panX -= e.deltaX * 0.95;
     state.panY -= e.deltaY * 0.95;
     applyTransform(false);
+    if (state.isFocusZoomed) {
+      wheelPanAccum += Math.hypot(e.deltaX, e.deltaY);
+      clearTimeout(wheelPanResetTimer);
+      wheelPanResetTimer = setTimeout(() => { wheelPanAccum = 0; }, 260);
+      if (wheelPanAccum > 45) {
+        wheelPanAccum = 0;
+        releaseFocusMode({ anchorX: e.clientX, anchorY: e.clientY, animateScale: true });
+      }
+    }
   }
 }, { passive: false });
 
 function zoomAt(sx, sy, newScale) {
+  cancelFocusZoomAnim();
   const clamped = Math.max(0.35, Math.min(1.45, newScale));
   const wx = (sx - state.panX) / state.scale;
   const wy = (sy - state.panY) / state.scale;
@@ -1758,12 +1953,19 @@ function zoomAt(sx, sy, newScale) {
   applyTransform(false);
 }
 
-document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 1.14));
-document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 0.87));
+document.getElementById('btnZoomIn').addEventListener('click', () => {
+  clearFocusStateOnly();
+  zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 1.14);
+});
+document.getElementById('btnZoomOut').addEventListener('click', () => {
+  clearFocusStateOnly();
+  zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 0.87);
+});
 document.getElementById('btnCenter').addEventListener('click', () => {
   if (!ERAS.length) return;
+  clearFocusStateOnly();
   const pos = eraYPositions.get(ERAS[0].id);
-  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + (pos.isMonthsOpen ? 120 : 0), 0.78);
+  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + (pos.isMonthsOpen ? 120 : 0), getOverviewScale());
 });
 
 // Macro Category Lens buttons!
@@ -1774,12 +1976,13 @@ document.querySelectorAll('.macro-btn').forEach(btn => {
     state.macroFilter = btn.dataset.macro;
     state.activeCatFilter = 'all';
     state.stackIndex = {};
+    clearFocusStateOnly();
     buildErasFromCatalog();
     renderWorld();
     renderFloatingStrip();
     if (ERAS.length) {
       const pos = eraYPositions.get(ERAS[0].id);
-      if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + (pos.isMonthsOpen ? 120 : 0), 0.78);
+      if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + (pos.isMonthsOpen ? 120 : 0), getOverviewScale());
     }
     showToast(`카테고리 필터: ${btn.textContent.trim()}`);
   });
@@ -1787,6 +1990,7 @@ document.querySelectorAll('.macro-btn').forEach(btn => {
 
 function jumpToYear(yearNum) {
   if (!ERAS.length) return;
+  clearFocusStateOnly();
   let closest = ERAS[0];
   ERAS.forEach(era => {
     if (Math.abs(era.year - yearNum) < Math.abs(closest.year - yearNum)) closest = era;
@@ -1821,11 +2025,12 @@ document.getElementById('btnResetAll').addEventListener('click', () => {
   state.lastPlayedSlotCard = {};
   state.dynamicBranches = {};
   state.expandedMonthYears = new Set([2026]);
+  clearFocusStateOnly();
   renderWorld();
   renderFloatingStrip();
   if (ERAS.length) {
     const pos = eraYPositions.get(ERAS[0].id);
-    if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, 0.78);
+    if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, getOverviewScale());
   }
   showToast('모든 가지를 접고 2026년 12월(현재)로 돌아왔어요.');
 });
