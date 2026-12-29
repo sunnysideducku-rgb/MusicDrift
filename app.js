@@ -543,11 +543,13 @@ function makeLiveCardFromDeezerTrack(tr, parentCard, nextDepth, extraTags = []) 
   const cid = `live-dz-${tr.id}`;
   const artistName = tr.artist?.name || 'Artist';
   const tags = Array.from(new Set([...(extraTags || []), ...(parentCard.tags || []).slice(0, 2)])).slice(0, 3);
+  const originYear = typeof parentCard.year === 'number' ? parentCard.year : (parentCard.originYear || 2025);
   return {
     id: cid,
     title: tr.title,
     artist: artistName,
     year: `${nextDepth}단계`,
+    originYear,
     month: null,
     genreGroup: parentCard.genreGroup || 'reiwapop',
     macro: parentCard.macro || 'jband',
@@ -634,6 +636,53 @@ function isDuplicateSong(candidate, existingCards) {
   return false;
 }
 
+function getArtistTokens(rawArtist = '') {
+  const s = String(rawArtist).normalize('NFKC').toLowerCase();
+  const parts = [];
+  const main = s.replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]/g, ' ').replace(/\b(feat\.?|ft\.?|official|vevo|topic|channel)\b.*/gi, '');
+  const cleanMain = main.replace(/[^\p{L}\p{N}]+/gu, '');
+  if (cleanMain.length >= 2) parts.push(cleanMain);
+  const parenMatches = s.matchAll(/[(（]([^)）]+)[)）]/g);
+  for (const m of parenMatches) {
+    const cleanP = m[1].replace(/\b(feat\.?|ft\.?|cv\.?|러브라이브|성우|유닛)\b/gi, '').replace(/[^\p{L}\p{N}]+/gu, '');
+    if (cleanP.length >= 2) parts.push(cleanP);
+  }
+  return Array.from(new Set(parts));
+}
+
+function isSameArtist(a, b) {
+  const ta = getArtistTokens(a);
+  const tb = getArtistTokens(b);
+  for (const x of ta) {
+    for (const y of tb) {
+      if (x === y) return true;
+      const minLen = Math.min(x.length, y.length);
+      if (minLen >= 3 && (x.includes(y) || y.includes(x))) return true;
+    }
+  }
+  return false;
+}
+
+function getBranchLineageCards(anchorCard) {
+  const list = [];
+  if (anchorCard) list.push(anchorCard);
+  // Dedupe against all currently open branch nodes (depth >= 2), dynamic/custom children, and played history
+  renderedCardsMap.forEach((info) => {
+    if (info?.card && (info.depth || 1) >= 2) list.push(info.card);
+  });
+  Object.values(state.dynamicBranches).forEach(arr => {
+    (arr || []).forEach(b => { if (b?.card) list.push(b.card); });
+  });
+  Object.values(state.customBranches).forEach(arr => {
+    (arr || []).forEach(b => { if (b?.card) list.push(b.card); });
+  });
+  state.playedHistory.forEach(id => {
+    const t = TRACK_BY_ID.get(id);
+    if (t) list.push(t);
+  });
+  return list;
+}
+
 function getAllDisplayedCards(extra = []) {
   const list = [...extra];
   renderedCardsMap.forEach((info) => { if (info?.card) list.push(info.card); });
@@ -653,7 +702,6 @@ async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
   const out = [];
   const seenCards = [...existingCards];
 
-  // Pick up to 3 related artists' top tracks + 1 same artist DIFFERENT top track!
   const picks = [];
   for (let i = 0; i < relArtists.length && picks.length < 3; i++) {
     picks.push(relArtists[(offset + i) % relArtists.length]);
@@ -669,7 +717,7 @@ async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
     const liveCard = makeLiveCardFromDeezerTrack(tr, card, 0, card.tags || []);
     if (isDuplicateSong(liveCard, seenCards)) continue;
     seenCards.push(liveCard);
-    out.push({ edgeLabel: `⚡ ${artistClean}\n다른 인기곡`, edgeClass: 'jp', card: liveCard });
+    out.push({ kind: 'same_artist', edgeLabel: `🎤 ${artistClean}\n다른 인기곡`, edgeClass: 'jp', card: liveCard });
     break;
   }
 
@@ -680,7 +728,7 @@ async function fetchLiveDeezerRelatedCards(card, existingCards, offset = 0) {
       if (isDuplicateSong(liveCard, seenCards)) continue;
       seenCards.push(liveCard);
       const rName = picks[idx]?.name || tr.artist?.name || '연관 아티스트';
-      out.push({ edgeLabel: `⚡ 유사 아티스트\n${rName}`, edgeClass: 'mint', card: liveCard });
+      out.push({ kind: 'related_artist', edgeLabel: `⚡ 유사 아티스트\n${rName}`, edgeClass: 'mint', card: liveCard });
       break;
     }
   });
@@ -784,35 +832,14 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
   renderWorld();
 
   const prevOffset = state.dynamicOffsets[card.id] || 0;
-  const offset = reroll ? prevOffset + 3 : prevOffset;
+  const offset = reroll ? prevOffset + 1 : prevOffset;
   state.dynamicOffsets[card.id] = offset;
 
   const nextDepth = depth + 1;
-  const existingCards = getAllDisplayedCards([card]);
+  const baseYear = (typeof card.year === 'number' ? card.year : card.originYear) || 2025;
+  // Dedupe against active branch lineage (NOT distant spine root cards!) so same-artist / same-era classics can always sprout!
+  const existingCards = getBranchLineageCards(card);
   const spawned = [];
-
-  // PURE MUSIC-ONLY GRAPH (NEVER scrapes raw YouTube watch sidebar -> ZERO political/news/non-music leaks!)
-  // Combines 400+ curated/chart music catalog (taste-boosted!) + LIVE Deezer licensed music API!
-  let liveDz = [];
-  if (depth >= 2 || reroll || !ALL_TRACKS.some(t => t.id === card.id)) {
-    liveDz = await fetchLiveDeezerRelatedCards(card, existingCards, offset);
-    liveDz.forEach(item => { item.card.year = `${nextDepth}단계`; });
-  }
-
-  const artistNorm = normalizeArtistCore(card.artist);
-  const sameArtist = ALL_TRACKS.filter(t =>
-    normalizeArtistCore(t.artist) === artistNorm && !isDuplicateSong(t, existingCards)
-  );
-
-  const sameScene = ALL_TRACKS.filter(t =>
-    normalizeArtistCore(t.artist) !== artistNorm &&
-    !isDuplicateSong(t, existingCards) &&
-    (t.genreGroup === card.genreGroup || scoreTasteBoost(t) > 0 || (t.macro === card.macro && Math.abs((t.year || 2020) - (card.year || 2020)) <= 5))
-  ).sort((a, b) => {
-    const sa = scoreTasteBoost(a) + (a.genreGroup === card.genreGroup ? 4 : 0) + (a.country === card.country ? 2 : 0) - Math.abs((a.year || 2020) - (card.year || 2020)) * 0.2;
-    const sb = scoreTasteBoost(b) + (b.genreGroup === card.genreGroup ? 4 : 0) + (b.country === card.country ? 2 : 0) - Math.abs((b.year || 2020) - (card.year || 2020)) * 0.2;
-    return sb - sa;
-  });
 
   const pushCard = (t, edgeLabel, edgeClass) => {
     if (!t || isDuplicateSong(t, existingCards)) return false;
@@ -821,32 +848,114 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
     return true;
   };
 
-  // On deeper hops (depth >= 2) or reroll, lead with brand-new live Deezer music discoveries!
-  for (const ld of liveDz) {
-    if (spawned.length < 2) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+  // Fetch live Deezer music relations when needed (same artist missing locally, deeper hops, or reroll)
+  const localSameArtist = ALL_TRACKS.filter(t =>
+    isSameArtist(t.artist, card.artist) && !isDuplicateSong(t, existingCards)
+  ).sort((a, b) => (b.isCurated ? 3 : 0) - (a.isCurated ? 3 : 0) || Math.abs((a.year || 2020) - baseYear) - Math.abs((b.year || 2020) - baseYear));
+
+  let liveDz = [];
+  if (localSameArtist.length === 0 || depth >= 2 || reroll || !ALL_TRACKS.some(t => t.id === card.id)) {
+    liveDz = await fetchLiveDeezerRelatedCards(card, existingCards, offset);
+    liveDz.forEach(item => { item.card.year = `${nextDepth}단계`; });
+  }
+  const liveSameArtist = liveDz.find(x => x.kind === 'same_artist');
+  const liveRelatedArtists = liveDz.filter(x => x.kind === 'related_artist');
+
+  // =========================================================================
+  // BALANCED 3-AXIS DRIFT (NEVER 3 IDENTICAL "같은 계열" CARDS!)
+  //   Slot 1: 🎤 같은 가수 다른 곡 (local catalog or live Deezer top track)
+  //   Slot 2: 📅 같은 시기 인기곡 (deliberately different genre from same era!)
+  //   Slot 3: 🎧 같은 계열 · 유사 아티스트 (or 🔥 user-boosted #tag!)
+  // =========================================================================
+
+  // AXIS 1: 🎤 같은 가수 다른 곡
+  if (depth >= 2 && liveSameArtist) {
+    pushCard(liveSameArtist.card, liveSameArtist.edgeLabel, 'jp');
+  } else if (localSameArtist.length > 0) {
+    const t = localSameArtist[offset % localSameArtist.length];
+    const lbl = t.year > baseYear
+      ? `🎤 같은 가수\n${t.year}년 이후 신곡`
+      : `🎤 같은 가수\n${t.year}년 대표곡`;
+    pushCard(t, lbl, 'jp');
+  } else if (liveSameArtist) {
+    pushCard(liveSameArtist.card, liveSameArtist.edgeLabel, 'jp');
   }
 
-  if (sameArtist.length > 0 && spawned.length < 3) {
-    const t = sameArtist[offset % sameArtist.length];
-    pushCard(t, t.year > card.year ? `${t.year}년 이후 신곡 ⚡` : `${t.year}년 같은 가수 다른 곡`, 'jp');
+  // AXIS 2: 📅 같은 시기 인기곡 (prefer DIFFERENT genre in same country & ±2 years!)
+  const sameEraPool = ALL_TRACKS.filter(t =>
+    !isSameArtist(t.artist, card.artist) &&
+    !isDuplicateSong(t, existingCards) &&
+    t.country === (card.country || 'KR') &&
+    typeof t.year === 'number' &&
+    Math.abs(t.year - baseYear) <= 2
+  ).sort((a, b) => {
+    const score = (t) => {
+      let s = 0;
+      const yd = Math.abs(t.year - baseYear);
+      if (yd === 0) s += 8;
+      else if (yd === 1) s += 4;
+      if (t.genreGroup !== card.genreGroup) s += 7; // Deliberate genre variety for same era!
+      if (t.isCurated) s += 4;
+      if (t.isChartTop) s += 2;
+      s += scoreTasteBoost(t) * 0.6;
+      return s;
+    };
+    return score(b) - score(a);
+  });
+
+  if (sameEraPool.length > 0) {
+    const t = sameEraPool[offset % sameEraPool.length];
+    const gShort = (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '');
+    const lbl = t.year === baseYear
+      ? `📅 ${t.year}년 같은 시기\n${gShort}`
+      : `📅 ${t.year}년 동시대\n${gShort}`;
+    pushCard(t, lbl, 'gold');
   }
 
-  for (let i = 0; i < sameScene.length && spawned.length < 3; i++) {
-    const t = sameScene[(offset + i) % sameScene.length];
+  // AXIS 3: 🎧 같은 계열 · 유사 아티스트 / 취향 부스트
+  const sameScenePool = ALL_TRACKS.filter(t =>
+    !isSameArtist(t.artist, card.artist) &&
+    !isDuplicateSong(t, existingCards) &&
+    (t.genreGroup === card.genreGroup || scoreTasteBoost(t) > 0 || t.macro === card.macro)
+  ).sort((a, b) => {
+    const sa = scoreTasteBoost(a) + (a.genreGroup === card.genreGroup ? 6 : 0) + (a.country === card.country ? 3 : 0) + (a.isCurated ? 2 : 0);
+    const sb = scoreTasteBoost(b) + (b.genreGroup === card.genreGroup ? 6 : 0) + (b.country === card.country ? 3 : 0) + (b.isCurated ? 2 : 0);
+    return sb - sa;
+  });
+
+  if ((depth >= 2 || reroll) && liveRelatedArtists.length > 0 && spawned.length < 3) {
+    const ra = liveRelatedArtists[offset % liveRelatedArtists.length];
+    pushCard(ra.card, ra.edgeLabel, ra.edgeClass);
+  }
+  if (spawned.length < 3 && sameScenePool.length > 0) {
+    const t = sameScenePool[offset % sameScenePool.length];
+    const gMeta = GENRE_META[t.genreGroup] || GENRE_META.reiwapop;
+    const gShort = gMeta.label.replace(/^[^ ]+ /, '');
     const boostedTag = (t.tags || []).find(tg => state.tagBoosts[tg] > 0);
-    const lbl = boostedTag
-      ? `🔥 ${boostedTag} 취향 반영`
-      : t.genreGroup === card.genreGroup
-        ? `같은 ${(GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '')} 계보`
-        : `${t.year}년 같은 무드 파생`;
-    pushCard(t, lbl, boostedTag ? 'kr' : (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).colorClass);
+    const lbl = boostedTag && t.genreGroup !== card.genreGroup
+      ? `🔥 ${boostedTag}\n취향 반영`
+      : `🎧 같은 ${gShort}\n계보`;
+    pushCard(t, lbl, boostedTag ? 'kr' : gMeta.colorClass);
   }
 
-  for (const ld of liveDz) {
-    if (spawned.length < 3) pushCard(ld.card, ld.edgeLabel, ld.edgeClass);
+  // Fill any remaining slot up to 3 using distinct remaining angles (live related -> same era -> same scene)
+  for (const ra of liveRelatedArtists) {
+    if (spawned.length >= 3) break;
+    pushCard(ra.card, ra.edgeLabel, ra.edgeClass);
+  }
+  for (let i = 0; i < sameEraPool.length && spawned.length < 3; i++) {
+    const t = sameEraPool[(offset + i + 1) % sameEraPool.length];
+    const gShort = (GENRE_META[t.genreGroup] || GENRE_META.reiwapop).label.replace(/^[^ ]+ /, '');
+    pushCard(t, `📅 ${t.year}년 같은 시기\n${gShort}`, 'gold');
+  }
+  for (let i = 0; i < sameScenePool.length && spawned.length < 3; i++) {
+    const t = sameScenePool[(offset + i + 1) % sameScenePool.length];
+    const gMeta = GENRE_META[t.genreGroup] || GENRE_META.reiwapop;
+    const gShort = gMeta.label.replace(/^[^ ]+ /, '');
+    pushCard(t, `🎧 같은 ${gShort}\n계보`, gMeta.colorClass);
   }
 
-  // Final fallback: if still < 3 (e.g., niche artist not on Deezer), fetch live by primary tag/genre from Deezer!
+  // Final fallback: live Deezer search by primary tag if still < 3
   if (spawned.length < 3) {
     const fallbackTag = (card.tags && card.tags[0]) || '#애니OP·ED';
     const queries = TAG_LIVE_QUERIES[fallbackTag] || [card.artist.split('(')[0].trim()];
@@ -856,7 +965,7 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
       if (spawned.length >= 3) break;
       if (tr.duration && (tr.duration < 85 || tr.duration > 480)) continue;
       const liveCard = makeLiveCardFromDeezerTrack(tr, card, nextDepth, [fallbackTag]);
-      pushCard(liveCard, `⚡ ${fallbackTag} 연관 신곡`, 'mint');
+      pushCard(liveCard, `⚡ ${fallbackTag}\n연관 신곡`, 'mint');
     }
   }
 
@@ -873,7 +982,7 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
   playCascadeSfx([500, 640, 790]);
   renderWorld(card.id);
   focusOnCard(card, side);
-  showToast(`🌿 ${depth + 1}단계 파생 카드 ${spawned.length}장이 옆으로 펼쳐졌어요!`);
+  showToast(`🌿 ${depth + 1}단계 파생 (같은 가수 · 같은 시기 · 같은 계열) 3장을 펼쳤어요!`);
 }
 
 function makeDynamicChildFromYt(it, parentCard, nextDepth) {
@@ -1213,7 +1322,7 @@ function updateElectricFlowOverlay() {
   edgesLayer.querySelectorAll(`.drift-curve[data-child-id="${CSS.escape(state.playingCardId)}"]`).forEach(incomingCurve => {
     const dIn = incomingCurve.getAttribute('d');
     if (dIn) {
-      group.appendChild(createSvgEl('path', { d: dIn, class: 'flow-live-in' }));
+      group.appendChild(createSvgEl('path', { d: dIn, fill: 'none', class: 'flow-live-in' }));
     }
   });
 
@@ -1225,8 +1334,8 @@ function updateElectricFlowOverlay() {
     ).forEach(outCurve => {
       const d = outCurve.getAttribute('d');
       if (d) {
-        group.appendChild(createSvgEl('path', { d, class: 'flow-track-glow' }));
-        group.appendChild(createSvgEl('path', { d, class: 'flow-pulse-stream' }));
+        group.appendChild(createSvgEl('path', { d, fill: 'none', class: 'flow-track-glow' }));
+        group.appendChild(createSvgEl('path', { d, fill: 'none', class: 'flow-pulse-stream' }));
 
         // Sleek single luminous pearl/comet gliding smoothly along the curve
         const comet = createSvgEl('g', {});
@@ -1861,6 +1970,7 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     const isNew = cascadeOriginId === parentCard.id;
     const curve = createSvgEl('path', {
       d: `M ${startX} ${startY} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${endX} ${endY}`,
+      fill: 'none',
       class: `drift-curve${isNew ? ' animate-draw' : ''}${state.playingCardId === branch.card.id ? ' active-path' : ''}`,
       'data-parent-id': parentCard.id,
       'data-child-id': branch.card.id
