@@ -22,48 +22,70 @@ const GENRE_META = {
 
 const SPINE_X = 6400; // Wide center so left/right sideways trees can grow 15+ depths cleanly
 
-const T = (id, title, artist, year, genreGroup, note, query, country = 'KR', branches = []) => ({
-  id, title, artist, year, genreGroup, note, query, country, branches
+const T = (id, title, artist, year, genreGroup, note, query, country = 'KR', branches = [], month = null) => ({
+  id, title, artist, year, month, genreGroup, note, query, country, branches
 });
 const B = (edgeLabel, edgeClass, card) => ({ edgeLabel, edgeClass, card });
 
-// TOP = 2025 (NOW) ---> BOTTOM = 1984 (PAST), tight individual years!
+// TOP = 2026.12 (NOW) ---> BOTTOM = 1984 (PAST), click ANY year node on spine to expand months!
 const YEARS = [
   {
-    id: 'y-2025', year: 2025, sub: '최신 차트 · 글로벌 신드롬', isNow: true,
+    id: 'y-2026', year: 2026, sub: '2026.12 현재 · 완전체 컴백 & 애니송 최전성기', isNow: true,
     left: [
-      T('kr25-gdragon', 'HOME SWEET HOME', 'G-DRAGON (feat. 태양, 대성)', 2025, 'hiphop', '7년 만의 컴백으로 차트를 장악한 빅뱅 유닛 에너지.', 'G-DRAGON HOME SWEET HOME', 'KR'),
-      T('kr25-ive', 'REBEL HEART', 'IVE (아이브)', 2025, 'gg', '벅차오르는 밴드 편곡으로 2025년 포문을 연 타이틀.', 'IVE REBEL HEART MV', 'KR'),
-      T('kr25-woodz', 'Drowning', 'WOODZ (우즈)', 2025, 'noraebang', '국군의 날 라이브 한 방으로 차트를 역주행한 록 보컬.', 'WOODZ Drowning live', 'KR'),
-      T('kr25-day6-25', 'HAPPY', 'DAY6 (데이식스)', 2025, 'kband', '위로의 가사와 청량한 사운드로 장기 집권 중인 밴드곡.', 'DAY6 HAPPY', 'KR')
+      T('kr26-bts-swim', 'SWIM (Arirang)', 'BTS (방탄소년단)', 2026, 'bg', '완전체 컴백으로 2026년 차트와 글로벌을 석권한 화제작.', 'BTS SWIM Arirang official', 'KR', [], 12),
+      T('kr26-aespa-lem', 'Lemonade', 'aespa (에스파)', 2026, 'gg', '2026년 멜론 월간 차트를 장악한 에스파의 청량 쇠맛.', 'aespa Lemonade official', 'KR', [], 10),
+      T('kr26-rescene', 'Love Attack', 'RESCENE (리센느)', 2026, 'gg', '2026년 최대 라이징 걸그룹 신화를 쓴 중독성 100% 트랙.', 'RESCENE Love Attack MV', 'KR', [], 7),
+      T('kr26-akmu-26', 'Paradise of Rumors', 'AKMU (악뮤)', 2026, 'indie', '독보적 감성으로 2026년 차트를 물들인 어쿠스틱 명곡.', 'AKMU official MV', 'KR', [], 5),
+      T('kr26-illit-26', "It's Me", 'ILLIT (아일릿)', 2026, 'gg', '2026년 스트리밍 최상위권을 장기 집권한 드림팝.', 'ILLIT official MV', 'KR', [], 3),
+      T('kr26-hwasa-gg', 'Good Goodbye', '화사 (HWASA)', 2026, 'ballad', '2026년 1월 멜론 월간 차트를 지배한 감성 보컬 히트곡.', '화사 Good Goodbye MV', 'KR', [], 1)
     ],
     right: [
-      T('jp25-mrs-darling', 'ダーリン (Darling)', 'Mrs. GREEN APPLE', 2025, 'guitarrock', '18세 페스티벌 합창으로 일본 전역을 울린 최신 대표곡.', 'Mrs GREEN APPLE ダーリン MV', 'JP'),
-      T('jp25-kenshi-bow', 'BOW AND ARROW', '요네즈 켄시 (米津玄師)', 2025, 'anierock', '메달리스트 OP! 질주감 폭발하는 2025년 최신 애니 록.', '米津玄師 BOW AND ARROW MV', 'JP'),
-      T('jp25-creepy-otonoke', 'オトノケ (Otonoke)', 'Creepy Nuts', 2025, 'hiphop', '단다단 OP! 블링뱅뱅본에 이어 또 세계를 흔든 비트.', 'Creepy Nuts オトノケ MV', 'JP'),
-      T('jp25-hana', 'ROSE', 'HANA', 2025, 'jpidol', '찬미나 프로듀싱으로 일본 걸그룹 씬을 흔든 화제의 데뷔.', 'HANA ROSE MV', 'JP')
+      T('jp26-kenshi-iris', 'IRIS OUT', '요네즈 켄시 (米津玄師)', 2026, 'anierock', '체인소 맨 극장판 레제 편 주제가! 2026 빌보드 재팬 연간 애니 1위.', '米津玄師 IRIS OUT official', 'JP', [
+        B('2026 주술회전 3기 라이벌 OP', 'jrock', T('jp26-to-aizo', 'AIZO', 'King Gnu (킹누)', 2026, 'anierock', '주술회전 3기 사멸회유 OP! 2026년 일본 차트를 흔든 록.', 'King Gnu AIZO official', 'JP', [], 1)),
+        B('2026 프리렌 2기 OP', 'jrock', T('jp26-to-lulu', 'lulu.', 'Mrs. GREEN APPLE', 2026, 'guitarrock', '장송의 프리렌 2기 OP! 2026년 최강 밴드의 감성 록.', 'Mrs GREEN APPLE lulu official', 'JP', [], 3))
+      ], 12),
+      T('jp26-timelesz', '消えない花火 (사라지지 않는 불꽃)', 'timelesz', 2026, 'jpidol', '2026년 가을·여름 극장판 애니 주제가로 빌보드 상위권 석권.', 'timelesz 消えない花火', 'JP', [], 10),
+      T('jp26-cutie', 'キュートなキューたい', 'CUTIE STREET', 2026, 'jpidol', '포켓몬 ED! 2026년 일본 아이돌 바이럴 열풍의 중심.', 'CUTIE STREET MV', 'JP', [], 7),
+      T('jp26-misia', 'ラストダンスあなたと', 'MISIA', 2026, 'ost', '2026 명탐정 코난 극장판 주제가, 압도적 보컬 발라드.', 'MISIA ラストダンスあなたと', 'JP', [], 5),
+      T('jp26-mrs-lulu', 'lulu.', 'Mrs. GREEN APPLE', 2026, 'guitarrock', '장송의 프리렌 2기 OP! 2026년 일본 스트리밍을 지배한 밴드.', 'Mrs GREEN APPLE lulu official', 'JP', [], 3),
+      T('jp26-kinggnu-aizo', 'AIZO', 'King Gnu (킹누)', 2026, 'anierock', '주술회전 3기 사멸회유 OP! 2026년 1월을 폭발시킨 얼터너티브 록.', 'King Gnu AIZO official', 'JP', [], 1)
+    ]
+  },
+  {
+    id: 'y-2025', year: 2025, sub: 'G-DRAGON 귀환 · IVE · 요네즈 켄시',
+    left: [
+      T('kr25-gdragon', 'HOME SWEET HOME', 'G-DRAGON (feat. 태양, 대성)', 2025, 'hiphop', '7년 만의 컴백으로 차트를 장악한 빅뱅 유닛 에너지.', 'G-DRAGON HOME SWEET HOME', 'KR', [], 11),
+      T('kr25-woodz', 'Drowning', 'WOODZ (우즈)', 2025, 'noraebang', '국군의 날 라이브 한 방으로 차트를 역주행한 록 보컬.', 'WOODZ Drowning live', 'KR', [], 8),
+      T('kr25-day6-25', 'HAPPY', 'DAY6 (데이식스)', 2025, 'kband', '위로의 가사와 청량한 사운드로 장기 집권 중인 밴드곡.', 'DAY6 HAPPY', 'KR', [], 4),
+      T('kr25-ive', 'REBEL HEART', 'IVE (아이브)', 2025, 'gg', '벅차오르는 밴드 편곡으로 2025년 포문을 연 타이틀.', 'IVE REBEL HEART MV', 'KR', [], 1)
+    ],
+    right: [
+      T('jp25-hana', 'ROSE', 'HANA', 2025, 'jpidol', '찬미나 프로듀싱으로 일본 걸그룹 씬을 흔든 화제의 데뷔.', 'HANA ROSE MV', 'JP', [], 10),
+      T('jp25-creepy-otonoke', 'オトノケ (Otonoke)', 'Creepy Nuts', 2025, 'hiphop', '단다단 OP! 블링뱅뱅본에 이어 또 세계를 흔든 비트.', 'Creepy Nuts オトノケ MV', 'JP', [], 7),
+      T('jp25-kenshi-bow', 'BOW AND ARROW', '요네즈 켄시 (米津玄師)', 2025, 'anierock', '메달리스트 OP! 질주감 폭발하는 2025년 최신 애니 록.', '米津玄師 BOW AND ARROW MV', 'JP', [], 3),
+      T('jp25-mrs-darling', 'ダーリン (Darling)', 'Mrs. GREEN APPLE', 2025, 'guitarrock', '18세 페스티벌 합창으로 일본 전역을 울린 대표곡.', 'Mrs GREEN APPLE ダーリン MV', 'JP', [], 1)
     ]
   },
   {
     id: 'y-2024', year: 2024, sub: 'APT. · 하이큐 오렌지 · K-밴드 붐',
     left: [
-      T('kr24-apt', 'APT.', '로제 (ROSÉ) & Bruno Mars', 2024, 'reiwapop', '아파트 게임 한 줄로 전 세계를 점령한 2024 최대 히트.', 'ROSE Bruno Mars APT official MV', 'KR'),
-      T('kr24-aespa', 'Supernova', 'aespa (에스파)', 2024, 'gg', '사건은 다가와 아 오 에! 2024 연간 1위 쇠맛 하이퍼팝.', 'aespa Supernova Official MV', 'KR'),
-      T('kr24-qwer', '고민중독', 'QWER', 2024, 'kband', '애니 록 문법과 K-Pop이 만난 2024 신흥 밴드 열풍.', 'QWER 고민중독 Official MV', 'KR'),
-      T('kr24-eclipse', '소나기', '이클립스 (변우석)', 2024, 'ost', '선재 업고 튀어 신드롬으로 음원 차트를 휩쓴 드라마 OST.', '이클립스 소나기 선재 업고 튀어 OST', 'KR'),
-      T('kr24-bibi', '밤양갱', '비비 (BIBI)', 2024, 'indie', '장기하 작사·작곡, 왈츠 리듬으로 전국민을 중독시킨 곡.', '비비 밤양갱 Official MV', 'KR'),
-      T('kr24-zico', 'SPOT! (feat. JENNIE)', '지코 (ZICO)', 2024, 'hiphop', '제니와 터뜨린 2024년 봄 최강 힙합·팝 콜라보.', 'ZICO SPOT feat JENNIE MV', 'KR')
+      T('kr24-apt', 'APT.', '로제 (ROSÉ) & Bruno Mars', 2024, 'reiwapop', '아파트 게임 한 줄로 전 세계를 점령한 2024 최대 히트.', 'ROSE Bruno Mars APT official MV', 'KR', [], 10),
+      T('kr24-aespa', 'Supernova', 'aespa (에스파)', 2024, 'gg', '사건은 다가와 아 오 에! 2024 연간 1위 쇠맛 하이퍼팝.', 'aespa Supernova Official MV', 'KR', [], 5),
+      T('kr24-eclipse', '소나기', '이클립스 (변우석)', 2024, 'ost', '선재 업고 튀어 신드롬으로 음원 차트를 휩쓴 드라마 OST.', '이클립스 소나기 선재 업고 튀어 OST', 'KR', [], 4),
+      T('kr24-qwer', '고민중독', 'QWER', 2024, 'kband', '애니 록 문법과 K-Pop이 만난 2024 신흥 밴드 열풍.', 'QWER 고민중독 Official MV', 'KR', [], 4),
+      T('kr24-zico', 'SPOT! (feat. JENNIE)', '지코 (ZICO)', 2024, 'hiphop', '제니와 터뜨린 2024년 봄 최강 힙합·팝 콜라보.', 'ZICO SPOT feat JENNIE MV', 'KR', [], 4),
+      T('kr24-bibi', '밤양갱', '비비 (BIBI)', 2024, 'indie', '장기하 작사·작곡, 왈츠 리듬으로 전국민을 중독시킨 곡.', '비비 밤양갱 Official MV', 'KR', [], 2)
     ],
     right: [
+      T('jp24-kocchi', 'はいよろこんで (네 기꺼이)', '콧치노 켄토', 2024, 'reiwapop', '기리기리 댄스 챌린지로 대히트한 레트로 스윙 팝.', 'こっちのけんと はいよろこんで MV', 'JP', [], 10),
+      T('jp24-mrs', 'ライラック (라일락)', 'Mrs. GREEN APPLE', 2024, 'guitarrock', '2024 일본 레코드 대상 수상, 현 일본 최강 인기 밴드.', 'Mrs GREEN APPLE ライラック MV', 'JP', [], 5),
       T('jp24-spyair', 'オレンジ (오렌지)', 'SPYAIR (스파이에어)', 2024, 'anierock', '하이큐 극장판 주제가! 13년 만에 제2전성기를 터뜨린 신곡.', 'SPYAIR オレンジ Music Video', 'JP', [
-        B('2011 은혼 근본작으로 타임워프', 'jrock', T('jp24-to-samurai', 'サムライハート (Some Like It Hot!!)', 'SPYAIR', 2011, 'anierock', '사무라이하트에서 이어지는 스파이에어 떼창 계보!', 'SPYAIR サムライハート Official', 'JP')),
-        B('2024 일본 레코드 대상 밴드', 'jrock', T('jp24-mrs-lilac-b', 'ライラック (라일락)', 'Mrs. GREEN APPLE', 2024, 'guitarrock', '2024년 일본 차트 최강 청춘 기타록.', 'Mrs GREEN APPLE ライラック MV', 'JP')),
-        B('같은 2024 애니송 신드롬', 'purple', T('jp24-creepy-b', 'Bling-Bang-Bang-Born', 'Creepy Nuts', 2024, 'hiphop', '마슐 OP로 전 세계 숏츠를 점령한 힙합 비트.', 'Creepy Nuts Bling-Bang-Bang-Born', 'JP'))
-      ]),
-      T('jp24-mrs', 'ライラック (라일락)', 'Mrs. GREEN APPLE', 2024, 'guitarrock', '2024 일본 레코드 대상 수상, 현 일본 최강 인기 밴드.', 'Mrs GREEN APPLE ライラック MV', 'JP'),
-      T('jp24-creepy', 'Bling-Bang-Bang-Born', 'Creepy Nuts', 2024, 'hiphop', '2024년 봄 한·일 숏츠를 통째로 점령한 중독 비트.', 'Creepy Nuts Bling-Bang-Bang-Born', 'JP'),
-      T('jp24-kocchi', 'はいよろこんで (네 기꺼이)', '콧치노 켄토', 2024, 'reiwapop', '기리기리 댄스 챌린지로 대히트한 레트로 스윙 팝.', 'こっちのけんと はいよろこんで MV', 'JP'),
-      T('jp24-tuki', '晩餐歌 (만찬가)', 'tuki.', 2024, 'indie', '중학생 싱어송라이터가 3억 스트리밍을 돌파한 화제작.', 'tuki 晩餐歌 official', 'JP')
+        B('2011 은혼 근본작으로 타임워프', 'jrock', T('jp24-to-samurai', 'サムライハート (Some Like It Hot!!)', 'SPYAIR', 2011, 'anierock', '사무라이하트에서 이어지는 스파이에어 떼창 계보!', 'SPYAIR サムライハート Official', 'JP', [], 6)),
+        B('2024 일본 레코드 대상 밴드', 'jrock', T('jp24-mrs-lilac-b', 'ライラック (라일락)', 'Mrs. GREEN APPLE', 2024, 'guitarrock', '2024년 일본 차트 최강 청춘 기타록.', 'Mrs GREEN APPLE ライラック MV', 'JP', [], 4)),
+        B('같은 2024 애니송 신드롬', 'purple', T('jp24-creepy-b', 'Bling-Bang-Bang-Born', 'Creepy Nuts', 2024, 'hiphop', '마슐 OP로 전 세계 숏츠를 점령한 힙합 비트.', 'Creepy Nuts Bling-Bang-Bang-Born', 'JP', [], 1))
+      ], 2),
+      T('jp24-creepy', 'Bling-Bang-Bang-Born', 'Creepy Nuts', 2024, 'hiphop', '2024년 봄 한·일 숏츠를 통째로 점령한 중독 비트.', 'Creepy Nuts Bling-Bang-Bang-Born', 'JP', [], 1),
+      T('jp24-tuki', '晩餐歌 (만찬가)', 'tuki.', 2024, 'indie', '중학생 싱어송라이터가 3억 스트리밍을 돌파한 화제작.', 'tuki 晩餐歌 official', 'JP', [], 1)
     ]
   },
   {
@@ -331,32 +353,60 @@ const YEARS = [
   }
 ];
 
-// Normalize into stack structures
-const ERAS = YEARS.map((y) => ({
-  id: y.id,
-  year: y.year,
-  label: String(y.year),
-  sub: y.sub,
-  isNow: Boolean(y.isNow),
-  leftStack: { slotId: `stack-kr-${y.year}`, title: `🇰🇷 ${y.year} 한국`, side: 'left', cards: y.left },
-  rightStack: { slotId: `stack-jp-${y.year}`, title: `🇯🇵 ${y.year} 일본`, side: 'right', cards: y.right }
-}));
+// Assign clean default months to tracks that don't specify an explicit month (distributed 11 -> 8 -> 5 -> 2)
+const DEFAULT_MONTHS = [11, 8, 5, 2, 10, 6, 3, 1];
+YEARS.forEach((y) => {
+  y.left.forEach((c, idx) => { if (!c.month) c.month = DEFAULT_MONTHS[idx % DEFAULT_MONTHS.length]; });
+  y.right.forEach((c, idx) => { if (!c.month) c.month = DEFAULT_MONTHS[idx % DEFAULT_MONTHS.length]; });
+});
+
+// Normalize into yearly + monthly sub-stacks (newest month 12 -> oldest month 1!)
+const ERAS = YEARS.map((y) => {
+  const monthSet = new Set();
+  y.left.forEach(c => monthSet.add(c.month));
+  y.right.forEach(c => monthSet.add(c.month));
+  const sortedMonths = Array.from(monthSet).sort((a, b) => b - a);
+
+  const monthRows = sortedMonths.map((m) => {
+    const mm = String(m).padStart(2, '0');
+    const lCards = y.left.filter(c => c.month === m);
+    const rCards = y.right.filter(c => c.month === m);
+    return {
+      month: m,
+      label: `${y.year}.${mm}`,
+      leftStack: lCards.length ? { slotId: `stack-kr-${y.year}-m${m}`, title: `🇰🇷 ${y.year}년 ${m}월 한국`, side: 'left', cards: lCards } : null,
+      rightStack: rCards.length ? { slotId: `stack-jp-${y.year}-m${m}`, title: `🇯🇵 ${y.year}년 ${m}월 일본`, side: 'right', cards: rCards } : null
+    };
+  });
+
+  return {
+    id: y.id,
+    year: y.year,
+    label: String(y.year),
+    sub: y.sub,
+    isNow: Boolean(y.isNow),
+    leftStack: { slotId: `stack-kr-${y.year}`, title: `🇰🇷 ${y.year} 한국`, side: 'left', cards: y.left },
+    rightStack: { slotId: `stack-jp-${y.year}`, title: `🇯🇵 ${y.year} 일본`, side: 'right', cards: y.right },
+    monthRows
+  };
+});
 
 // =========================================================================
-// 2. APP STATE (INFINITE SIDEWAYS MULTI-DEPTH + LAZY THUMBNAILS + SPURS)
+// 2. APP STATE (CLICK YEAR -> EXPAND MONTHS + INFINITE SIDEWAYS MULTI-DEPTH)
 // =========================================================================
 const state = {
   panX: 0,
   panY: 0,
-  scale: 0.84,
-  activeSlotId: 'stack-jp-2024',
+  scale: 0.80,
+  activeSlotId: 'stack-jp-2026-m12',
   activeCatFilter: 'all',
+  expandedMonthYears: new Set([2026]), // 2026 starts open in monthly view; click any year to toggle!
   stackIndex: {},
   lastPlayedSlotCard: {},
   savedSpurs: {},
   expandedIds: new Set(),
-  dynamicBranches: {},     // cardId -> infinite next-depth sideways cards
-  dynamicOffsets: {},      // cardId -> reroll offset
+  dynamicBranches: {},
+  dynamicOffsets: {},
   loadingBranchIds: new Set(),
   customBranches: {},
   playingCardId: null,
@@ -411,8 +461,32 @@ function findStackBySlotId(slotId) {
   for (const era of ERAS) {
     if (era.leftStack.slotId === slotId) return { era, stack: era.leftStack };
     if (era.rightStack.slotId === slotId) return { era, stack: era.rightStack };
+    for (const mr of era.monthRows || []) {
+      if (mr.leftStack && mr.leftStack.slotId === slotId) return { era, stack: mr.leftStack };
+      if (mr.rightStack && mr.rightStack.slotId === slotId) return { era, stack: mr.rightStack };
+    }
   }
   return null;
+}
+
+function toggleYearMonths(era) {
+  playCascadeSfx([480, 640]);
+  if (state.expandedMonthYears.has(era.year)) {
+    state.expandedMonthYears.delete(era.year);
+    state.activeSlotId = era.rightStack.slotId;
+    showToast(`${era.year}년 월별 타임라인을 접었어요.`);
+  } else {
+    state.expandedMonthYears.add(era.year);
+    const firstRow = era.monthRows[0];
+    if (firstRow) {
+      state.activeSlotId = (firstRow.rightStack || firstRow.leftStack).slotId;
+    }
+    showToast(`📅 ${era.year}년 월별(${era.monthRows.length}개 월) 타임라인을 펼쳤어요!`);
+  }
+  renderWorld();
+  renderFloatingStrip();
+  const pos = eraYPositions.get(era.id);
+  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, Math.min(state.scale, 0.82));
 }
 
 let sfxCtx = null;
@@ -1149,21 +1223,40 @@ function renderWorld(cascadeOriginId = null) {
 
   let cursorY = 250;
   ERAS.forEach((era) => {
-    const leftH = measureSlotTotalHeight(era.leftStack);
-    const rightH = measureSlotTotalHeight(era.rightStack);
-    const bandH = Math.max(236, leftH, rightH);
-    const centerY = cursorY + bandH / 2;
-    eraYPositions.set(era.id, { centerY, topY: cursorY, bandH });
-    cursorY += bandH + 78;
+    const isMonthsOpen = state.expandedMonthYears.has(era.year);
+    if (!isMonthsOpen) {
+      const leftH = measureSlotTotalHeight(era.leftStack);
+      const rightH = measureSlotTotalHeight(era.rightStack);
+      const bandH = Math.max(240, leftH, rightH);
+      const centerY = cursorY + bandH / 2;
+      eraYPositions.set(era.id, { centerY, headerY: centerY, topY: cursorY, bandH, isMonthsOpen: false, monthLayouts: [] });
+      cursorY += bandH + 86;
+    } else {
+      // Expanded monthly accordion layout!
+      const headerY = cursorY + 34;
+      let mCursor = headerY + 115;
+      const monthLayouts = [];
+      era.monthRows.forEach((mr) => {
+        const lH = mr.leftStack ? measureSlotTotalHeight(mr.leftStack) : 180;
+        const rH = mr.rightStack ? measureSlotTotalHeight(mr.rightStack) : 180;
+        const mBand = Math.max(216, lH, rH);
+        const mCenterY = mCursor + mBand / 2;
+        monthLayouts.push({ mr, centerY: mCenterY });
+        mCursor += mBand + 54;
+      });
+      const bandH = mCursor - cursorY;
+      eraYPositions.set(era.id, { centerY: headerY + 140, headerY, topY: cursorY, bandH, isMonthsOpen: true, monthLayouts });
+      cursorY = mCursor + 46;
+    }
   });
 
-  // Auto-size canvas height so all 25 years + spurs fit comfortably
-  world.style.height = `${Math.max(8000, cursorY + 400)}px`;
+  // Auto-size canvas height so all years + expanded months fit comfortably
+  world.style.height = `${Math.max(10000, cursorY + 500)}px`;
 
   // Headers
   const hKR = document.createElement('div');
   hKR.className = 'column-header kr';
-  hKR.style.left = `${SPINE_X - 448}px`;
+  hKR.style.left = `${SPINE_X - 455}px`;
   hKR.style.top = '138px';
   hKR.textContent = '🇰🇷 한국 · 클릭할수록 왼쪽으로 무한 단계 확장';
   nodesLayer.appendChild(hKR);
@@ -1172,7 +1265,7 @@ function renderWorld(cascadeOriginId = null) {
   hCenter.className = 'column-header center';
   hCenter.style.left = `${SPINE_X}px`;
   hCenter.style.top = '138px';
-  hCenter.textContent = '2025 ↓ 1984';
+  hCenter.textContent = '2026.12 ↓ 1984';
   nodesLayer.appendChild(hCenter);
 
   const hJP = document.createElement('div');
@@ -1182,30 +1275,61 @@ function renderWorld(cascadeOriginId = null) {
   hJP.textContent = '🇯🇵 일본 · 클릭할수록 오른쪽으로 무한 단계 확장';
   nodesLayer.appendChild(hJP);
 
-  const firstY = eraYPositions.get(ERAS[0].id).centerY - 85;
-  const lastY = eraYPositions.get(ERAS[ERAS.length - 1].id).centerY + 110;
+  const firstLayout = eraYPositions.get(ERAS[0].id);
+  const lastLayout = eraYPositions.get(ERAS[ERAS.length - 1].id);
+  const firstY = firstLayout.headerY - 78;
+  const lastY = (lastLayout.isMonthsOpen && lastLayout.monthLayouts.length
+    ? lastLayout.monthLayouts[lastLayout.monthLayouts.length - 1].centerY
+    : lastLayout.centerY) + 115;
+
   edgesLayer.appendChild(createSvgEl('line', { x1: SPINE_X, y1: firstY, x2: SPINE_X, y2: lastY, class: 'spine-line' }));
   edgesLayer.appendChild(createSvgEl('circle', { cx: SPINE_X, cy: firstY, r: 7, fill: 'var(--kr)', stroke: 'var(--kr)', 'stroke-width': 2 }));
   edgesLayer.appendChild(createSvgEl('circle', { cx: SPINE_X, cy: lastY, r: 7, fill: 'var(--bg)', stroke: 'var(--spine)', 'stroke-width': 3 }));
 
   ERAS.forEach((era) => {
-    const { centerY } = eraYPositions.get(era.id);
+    const layout = eraYPositions.get(era.id);
+    const isMonthsOpen = layout.isMonthsOpen;
+
+    // Clickable Year Node (click to toggle Monthly sub-nodes!)
     const spineNode = document.createElement('div');
-    spineNode.className = `spine-node${era.isNow ? ' now-node' : ''}`;
+    spineNode.className = `spine-node${era.isNow ? ' now-node' : ''}${isMonthsOpen ? ' months-open' : ''}`;
     spineNode.id = era.id;
     spineNode.style.left = `${SPINE_X}px`;
-    spineNode.style.top = `${centerY}px`;
+    spineNode.style.top = `${layout.headerY}px`;
+    spineNode.title = isMonthsOpen ? '클릭해서 월별 접기' : '클릭해서 월 단위로 펼치기';
     spineNode.innerHTML = `
       <div class="spine-dot"></div>
       <div class="spine-year-tag">
         <div class="spine-year">${era.label}</div>
         <div class="spine-era-sub">${era.sub}</div>
+        <div class="month-toggle-chip">${isMonthsOpen ? `▴ 월별 접기` : `▾ 월별 (${era.monthRows.length}개월)`}</div>
       </div>
     `;
+    spineNode.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleYearMonths(era);
+    });
     nodesLayer.appendChild(spineNode);
 
-    renderSideSlotWithSpurs(era.leftStack, centerY, cascadeOriginId);
-    renderSideSlotWithSpurs(era.rightStack, centerY, cascadeOriginId);
+    if (!isMonthsOpen) {
+      renderSideSlotWithSpurs(era.leftStack, layout.centerY, cascadeOriginId);
+      renderSideSlotWithSpurs(era.rightStack, layout.centerY, cascadeOriginId);
+    } else {
+      layout.monthLayouts.forEach(({ mr, centerY }) => {
+        const mNode = document.createElement('div');
+        mNode.className = 'spine-month-node';
+        mNode.style.left = `${SPINE_X}px`;
+        mNode.style.top = `${centerY}px`;
+        mNode.innerHTML = `
+          <div class="spine-month-dot"></div>
+          <div class="spine-month-pill">${mr.label}</div>
+        `;
+        nodesLayer.appendChild(mNode);
+
+        if (mr.leftStack) renderSideSlotWithSpurs(mr.leftStack, centerY, cascadeOriginId);
+        if (mr.rightStack) renderSideSlotWithSpurs(mr.rightStack, centerY, cascadeOriginId);
+      });
+    }
   });
 
   updatePlayingUI();
@@ -1405,10 +1529,14 @@ function buildMusicCardElement(card, { side, slotId, depth = 1, isFocusedSlot = 
     statusHtml = `<span class="fan-status-pill inf" title="클릭하면 옆으로 ${depth + 1}단계 파생 카드 3장이 촤르륵 열립니다">→ ${depth + 1}단계 펼치기</span>`;
   }
 
+  const dateLabel = card.month && typeof card.year === 'number'
+    ? `${card.year}.${String(card.month).padStart(2, '0')}`
+    : card.year;
+
   el.innerHTML = `
     <div class="card-top-row">
       <span class="sticker-tag ${g.colorClass}">${g.label}</span>
-      <span class="year-pill">${card.year}</span>
+      <span class="year-pill">${dateLabel}</span>
     </div>
     <div class="card-body">
       <div class="cover-wrap">
@@ -1528,19 +1656,23 @@ function zoomAt(sx, sy, newScale) {
 document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 1.14));
 document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, state.scale * 0.87));
 document.getElementById('btnCenter').addEventListener('click', () => {
-  const pos = eraYPositions.get('y-2025');
-  if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY, 0.84);
+  const pos = eraYPositions.get('y-2026');
+  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, 0.80);
 });
 
 function jumpToEraById(eraId) {
   const era = ERAS.find(e => e.id === eraId);
   if (!era) return;
   document.querySelectorAll('.era-btn').forEach(b => b.classList.toggle('active', b.dataset.era === eraId));
-  state.activeSlotId = era.rightStack.slotId;
+  if (state.expandedMonthYears.has(era.year) && era.monthRows[0]) {
+    state.activeSlotId = (era.monthRows[0].rightStack || era.monthRows[0].leftStack).slotId;
+  } else {
+    state.activeSlotId = era.rightStack.slotId;
+  }
   state.activeCatFilter = 'all';
   renderFloatingStrip();
   const pos = eraYPositions.get(era.id);
-  if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY, 0.84);
+  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + (pos.isMonthsOpen ? 120 : 0), 0.82);
 }
 
 document.querySelectorAll('.era-btn').forEach(btn => {
@@ -1564,11 +1696,12 @@ document.getElementById('btnResetAll').addEventListener('click', () => {
   state.savedSpurs = {};
   state.lastPlayedSlotCard = {};
   state.dynamicBranches = {};
+  state.expandedMonthYears = new Set([2026]);
   renderWorld();
   renderFloatingStrip();
-  const pos = eraYPositions.get('y-2025');
-  if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY, 0.84);
-  showToast('모든 가지를 접고 2025년(현재)으로 돌아왔어요.');
+  const pos = eraYPositions.get('y-2026');
+  if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, 0.80);
+  showToast('모든 가지를 접고 2026년 12월(현재)로 돌아왔어요.');
 });
 
 const btnThemeToggle = document.getElementById('btnThemeToggle');
@@ -1648,17 +1781,17 @@ document.getElementById('btnRunSearch').addEventListener('click', runCustomSearc
 customSearchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runCustomSearch(); });
 
 // =========================================================================
-// 11. BOOTSTRAP: START AT TOP (2025/2024) WITH 1ST -> 2ND STAGE READY TO EXPAND TO 3RD -> ∞!
+// 11. BOOTSTRAP: START AT 2026.12 (MONTHLY EXPANDED) WITH FIRST BRANCH READY!
 // =========================================================================
-state.expandedIds.add('jp24-spyair');
-state.lastPlayedSlotCard['stack-jp-2024'] = ERAS[1].rightStack.cards[0];
+state.expandedIds.add('jp26-kenshi-iris');
+state.lastPlayedSlotCard['stack-jp-2026-m12'] = ERAS[0].monthRows[0].rightStack.cards[0];
 
 renderWorld();
 renderFloatingStrip();
 
 requestAnimationFrame(() => {
-  const pos = eraYPositions.get('y-2024');
+  const pos = eraYPositions.get('y-2026');
   const vw = viewport.clientWidth;
-  state.scale = vw < 1200 ? 0.72 : 0.80;
-  if (pos) smoothPanToWorldPoint(SPINE_X + 190, pos.centerY - 40, state.scale);
+  state.scale = vw < 1200 ? 0.68 : 0.78;
+  if (pos) smoothPanToWorldPoint(SPINE_X + 170, pos.headerY + 185, state.scale);
 });

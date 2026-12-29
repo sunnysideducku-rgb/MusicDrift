@@ -6,9 +6,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appCode = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 
 const s = appCode.indexOf('const YEARS = [');
-const e = appCode.indexOf('// Normalize into stack structures');
-const T = (id, title, artist, year, genreGroup, note, query, country = 'KR', branches = []) => ({
-  id, title, artist, year, genreGroup, note, query, country, branches
+const e = appCode.indexOf('// Assign clean default months');
+const T = (id, title, artist, year, genreGroup, note, query, country = 'KR', branches = [], month = null) => ({
+  id, title, artist, year, month, genreGroup, note, query, country, branches
 });
 const B = (edgeLabel, edgeClass, card) => ({ edgeLabel, edgeClass, card });
 const YEARS = eval(appCode.slice(s + 14, e));
