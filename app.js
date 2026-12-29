@@ -81,6 +81,11 @@ const state = {
   customBranches: {},
   playingCardId: null,
   playingMode: null,                // 'youtube' | 'audio' | 'popout'
+  autoDriftEnabled: (function () {
+    try { const v = localStorage.getItem('md_auto_drift'); return v === null ? true : v === 'true'; } catch { return true; }
+  })(),                             // Default ON!
+  playedHistory: new Set(),
+  customNextChoice: {},             // fromCardId -> toCardId override
   preferredPlayMode: (function () {
     try { return localStorage.getItem('md_play_mode') || 'embed'; } catch { return 'embed'; }
   })(),                             // 'embed' | 'preview' | 'popout'
@@ -119,6 +124,9 @@ const playerArt = document.getElementById('playerArt');
 const playerTitle = document.getElementById('playerTitle');
 const playerArtist = document.getElementById('playerArtist');
 const ctrlPlayBtn = document.getElementById('ctrlPlayBtn');
+const ctrlNextBtn = document.getElementById('ctrlNextBtn');
+const btnAutoDrift = document.getElementById('btnAutoDrift');
+const autoDriftText = document.getElementById('autoDriftText');
 const progressBar = document.getElementById('progressBar');
 const progressFill = document.getElementById('progressFill');
 const timeCur = document.getElementById('timeCur');
@@ -323,8 +331,9 @@ window.onYouTubeIframeAPIReady = function () {
           updatePlayingUI();
         } else if (ev.data === YT.PlayerState.ENDED) {
           state.isPlaying = false;
-          playerSourceBadge.textContent = '재생 완료';
+          playerSourceBadge.textContent = state.autoDriftEnabled ? '⚡ 다음 가지로 이동 중...' : '재생 완료';
           updatePlayingUI();
+          if (state.autoDriftEnabled) scheduleAutoDriftAdvance(650);
         }
       },
       onError: () => {
@@ -406,6 +415,7 @@ previewAudio.addEventListener('ended', () => {
   state.isPlaying = false;
   updatePlayingUI();
   applyFocusSpotlightClasses();
+  if (state.autoDriftEnabled) scheduleAutoDriftAdvance(500);
 });
 
 document.getElementById('btnYtSwap').addEventListener('click', () => {
@@ -973,8 +983,10 @@ syncPlayModeButtons();
 async function playCardMedia(card) {
   if (state.playingCardId === card.id && state.isPlaying && state.preferredPlayMode !== 'popout') return;
 
+  clearAutoDriftTimer();
   stopAllPlayback();
   state.playingCardId = card.id;
+  state.playedHistory.add(card.id);
   state.isPlaying = false;
 
   const dateText = card.month && typeof card.year === 'number' ? `${card.year}.${String(card.month).padStart(2, '0')}` : card.year;
@@ -986,6 +998,7 @@ async function playCardMedia(card) {
   timeCur.textContent = '0:00';
   timeDur.textContent = card.duration || '--:--';
   updatePlayingUI();
+  updateElectricFlowOverlay();
 
   // MODE A: 🪟 YouTube Premium Mini Popout Window (1st-party youtube.com -> 0% ads with user's YouTube Premium!)
   if (state.preferredPlayMode === 'popout') {
@@ -1105,12 +1118,196 @@ function updatePlayingUI() {
     const cid = el.dataset.cardId;
     const isThis = cid === state.playingCardId && state.isPlaying;
     el.classList.toggle('is-playing', isThis);
+    el.classList.toggle('electric-active', isThis && state.autoDriftEnabled);
     const slot = el.closest('.card-slot');
     if (slot) slot.classList.toggle('playing-slot', cid === state.playingCardId);
     const pc = el.querySelector('.play-circle');
     if (pc) pc.innerHTML = isThis ? '<div class="eq-bars"><span></span><span></span><span></span></div>' : '▶';
   });
 }
+
+// =========================================================================
+// 5B. ELECTRIC AUTO-DRIFT ENGINE (BRANCH AUTO-PLAY + LIVE CURRENT OVERLAY)
+// =========================================================================
+let autoDriftTimer = null;
+function clearAutoDriftTimer() {
+  if (autoDriftTimer) { clearTimeout(autoDriftTimer); autoDriftTimer = null; }
+}
+
+function syncAutoDriftButton() {
+  if (!btnAutoDrift) return;
+  btnAutoDrift.classList.toggle('active', state.autoDriftEnabled);
+  if (autoDriftText) autoDriftText.textContent = state.autoDriftEnabled ? '⚡ 자동재생 ON' : '⚡ 자동재생 OFF';
+}
+
+function computeNextAutoTarget() {
+  if (!state.playingCardId) return null;
+  const curInfo = renderedCardsMap.get(state.playingCardId);
+  if (!curInfo?.card) return null;
+  if (!state.expandedIds.has(curInfo.card.id)) return null;
+
+  const branches = getAllBranches(curInfo.card).filter(b => b.card && renderedCardsMap.has(b.card.id));
+  if (!branches.length) return null;
+
+  const overrideId = state.customNextChoice[curInfo.card.id];
+  let chosen = overrideId ? branches.find(b => b.card.id === overrideId) : null;
+  if (!chosen) {
+    const unplayed = branches.filter(b => !state.playedHistory.has(b.card.id));
+    const pool = unplayed.length ? unplayed : branches;
+    chosen = pool.slice().sort((a, b) => scoreTasteBoost(b.card) - scoreTasteBoost(a.card))[0];
+  }
+  if (!chosen) return null;
+
+  return {
+    fromId: curInfo.card.id,
+    toId: chosen.card.id,
+    card: chosen.card,
+    side: curInfo.side || 'right',
+    depth: (curInfo.depth || 1) + 1,
+    siblings: branches
+  };
+}
+
+function cycleNextBranchChoice(fromCardId) {
+  const curInfo = renderedCardsMap.get(fromCardId);
+  if (!curInfo?.card) return;
+  const branches = getAllBranches(curInfo.card).filter(b => b.card && renderedCardsMap.has(b.card.id));
+  if (branches.length <= 1) return;
+  const curTarget = computeNextAutoTarget();
+  const curIdx = curTarget ? branches.findIndex(b => b.card.id === curTarget.toId) : 0;
+  const nextB = branches[(curIdx + 1) % branches.length];
+  state.customNextChoice[fromCardId] = nextB.card.id;
+  playCascadeSfx([620, 780]);
+  updateElectricFlowOverlay();
+  showToast(`⚡ 다음 자동재생 대상을 "${nextB.card.title}"(으)로 바꿨어요!`);
+}
+
+function updateElectricFlowOverlay() {
+  edgesLayer.querySelectorAll('.electric-overlay-group').forEach(n => n.remove());
+  edgeLabelsLayer.querySelectorAll('.edge-label.electric-next-label').forEach(n => n.classList.remove('electric-next-label'));
+  nodesLayer.querySelectorAll('.card-slot.is-next-up').forEach(n => n.classList.remove('is-next-up'));
+  nodesLayer.querySelectorAll('.next-up-badge').forEach(n => n.remove());
+
+  if (!state.autoDriftEnabled || !state.playingCardId) return;
+
+  const group = createSvgEl('g', { class: 'electric-overlay-group' });
+
+  // 1) Incoming subtle live energy wire into currently playing card (if depth >= 2)
+  edgesLayer.querySelectorAll(`.drift-curve[data-child-id="${CSS.escape(state.playingCardId)}"]`).forEach(incomingCurve => {
+    const dIn = incomingCurve.getAttribute('d');
+    if (dIn) {
+      group.appendChild(createSvgEl('path', { d: dIn, class: 'electric-live-in' }));
+    }
+  });
+
+  // 2) Outgoing vivid electric current wire from currently playing card -> NEXT queued branch card!
+  const target = computeNextAutoTarget();
+  if (target) {
+    edgesLayer.querySelectorAll(
+      `.drift-curve[data-parent-id="${CSS.escape(target.fromId)}"][data-child-id="${CSS.escape(target.toId)}"]`
+    ).forEach(outCurve => {
+      const d = outCurve.getAttribute('d');
+      if (d) {
+        group.appendChild(createSvgEl('path', { d, class: 'electric-aura' }));
+        group.appendChild(createSvgEl('path', { d, class: 'electric-bolt' }));
+
+        // Two staggered glowing electric sparks racing along the exact Bezier wire!
+        [0, 0.78].forEach((delaySec, idx) => {
+          const spark = createSvgEl('circle', { r: idx === 0 ? 4.6 : 3.1, class: 'electric-spark' });
+          const motion = createSvgEl('animateMotion', {
+            dur: '1.55s',
+            begin: `${delaySec}s`,
+            repeatCount: 'indefinite',
+            path: d
+          });
+          spark.appendChild(motion);
+          group.appendChild(spark);
+        });
+      }
+    });
+
+    edgeLabelsLayer.querySelectorAll(
+      `.edge-label[data-parent-id="${CSS.escape(target.fromId)}"][data-child-id="${CSS.escape(target.toId)}"]`
+    ).forEach(outLabel => outLabel.classList.add('electric-next-label'));
+
+    // Highlight NEXT queued card + clickable "⚡ 다음 재생" pill (click to cycle sibling target!)
+    nodesLayer.querySelectorAll(`.music-card[data-card-id="${CSS.escape(target.toId)}"]`).forEach(nextCardEl => {
+      const nextSlot = nextCardEl.closest('.card-slot');
+      if (nextSlot) {
+        nextSlot.classList.add('is-next-up');
+        const badge = document.createElement('button');
+        badge.className = 'next-up-badge';
+        badge.textContent = target.siblings.length > 1 ? '⚡ 다음 재생 ↻' : '⚡ 다음 재생';
+        badge.title = target.siblings.length > 1
+          ? '이 곡이 끝나면 자동으로 재생됩니다 (클릭하면 다른 가지로 다음 순서 변경)'
+          : '이 곡이 끝나면 자동으로 재생됩니다';
+        badge.addEventListener('click', (e) => {
+          e.stopPropagation();
+          cycleNextBranchChoice(target.fromId);
+        });
+        nextSlot.appendChild(badge);
+      }
+    });
+  }
+
+  edgesLayer.appendChild(group);
+}
+
+function scheduleAutoDriftAdvance(delayMs = 600) {
+  clearAutoDriftTimer();
+  autoDriftTimer = setTimeout(() => {
+    autoDriftTimer = null;
+    advanceAutoDrift(false);
+  }, delayMs);
+}
+
+async function advanceAutoDrift(manualSkip = false) {
+  clearAutoDriftTimer();
+  if (!state.playingCardId) {
+    const found = findStackBySlotId(state.activeSlotId);
+    if (found) activateCardAndCascade(found.stack.cards[state.stackIndex[state.activeSlotId] || 0], { slotId: state.activeSlotId, side: found.stack.side, depth: 1, autoPan: true });
+    return;
+  }
+
+  let target = computeNextAutoTarget();
+  if (!target) {
+    const curInfo = renderedCardsMap.get(state.playingCardId);
+    if (curInfo?.card) {
+      await sproutNextDepthCards(curInfo.card, curInfo.side || 'right', curInfo.depth || 1, false);
+      target = computeNextAutoTarget();
+    }
+  }
+
+  if (target?.card) {
+    showToast(`⚡ ${manualSkip ? '다음 가지로 이동' : '가지따라 자동 재생'}: ${target.card.title}`);
+    await activateCardAndCascade(target.card, {
+      slotId: null,
+      side: target.side,
+      depth: target.depth,
+      autoPan: true
+    });
+  } else if (manualSkip) {
+    showToast('이동할 다음 가지 곡이 아직 없어요.');
+  }
+}
+
+if (btnAutoDrift) {
+  btnAutoDrift.addEventListener('click', () => {
+    state.autoDriftEnabled = !state.autoDriftEnabled;
+    try { localStorage.setItem('md_auto_drift', String(state.autoDriftEnabled)); } catch {}
+    syncAutoDriftButton();
+    updatePlayingUI();
+    updateElectricFlowOverlay();
+    showToast(state.autoDriftEnabled
+      ? '⚡ 가지따라 자동재생 ON — 전류가 흐르는 다음 가지로 이어집니다!'
+      : '자동재생을 껐어요. (원할 때 다시 켤 수 있어요)');
+  });
+}
+
+if (ctrlNextBtn) {
+  ctrlNextBtn.addEventListener('click', () => advanceAutoDrift(true));
+}
+syncAutoDriftButton();
 
 ctrlPlayBtn.addEventListener('click', () => {
   if (!state.playingCardId) {
@@ -1391,6 +1588,24 @@ function renderWorld(cascadeOriginId = null) {
   renderedCardsMap.clear();
   eraYPositions.clear();
 
+  // Inject SVG glow filter & electric gradient defs for auto-drift current animation
+  const defs = createSvgEl('defs', {});
+  defs.innerHTML = `
+    <filter id="electricGlow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="3.2" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <linearGradient id="electricGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF7A2F" />
+      <stop offset="45%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+  `;
+  edgesLayer.appendChild(defs);
+
   if (!ERAS.length) return;
 
   let cursorY = 305;
@@ -1500,6 +1715,7 @@ function renderWorld(cascadeOriginId = null) {
 
   updatePlayingUI();
   applyFocusSpotlightClasses();
+  updateElectricFlowOverlay();
 }
 
 function renderSideSlotWithSpurs(stack, eraCenterY, cascadeOriginId) {
@@ -1555,7 +1771,7 @@ function renderSideSlotWithSpurs(stack, eraCenterY, cascadeOriginId) {
     slotEl.appendChild(buildMusicCardElement(spur.rootCard, { side, slotId: null, depth: 1, isSavedRoot: true, stackCount: 0 }));
     nodesLayer.appendChild(slotEl);
 
-    renderedCardsMap.set(spur.rootCard.id, { x: spurX, y: sY, width: CARD_W, height: CARD_H, side, card: spur.rootCard });
+    renderedCardsMap.set(spur.rootCard.id, { x: spurX, y: sY, width: CARD_W, height: CARD_H, side, depth: 1, card: spur.rootCard });
     if (state.expandedIds.has(spur.rootCard.id)) {
       renderChildBranches(spur.rootCard, spurX, sY, side, 2, cascadeOriginId, new Set([spur.rootCard.id]));
     }
@@ -1597,7 +1813,7 @@ function renderStackSlot(stack, card, curIdx, x, y, cascadeOriginId) {
   slot.appendChild(buildMusicCardElement(card, { side: stack.side, slotId: stack.slotId, depth: 1, isFocusedSlot, stackCount: total, curIdx }));
   nodesLayer.appendChild(slot);
 
-  renderedCardsMap.set(card.id, { x, y, width: CARD_W, height: CARD_H, side: stack.side, card });
+  renderedCardsMap.set(card.id, { x, y, width: CARD_W, height: CARD_H, side: stack.side, depth: 1, card });
   if (state.expandedIds.has(card.id)) {
     renderChildBranches(card, x, y, stack.side, 2, cascadeOriginId, new Set([card.id]));
   }
@@ -1631,7 +1847,8 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     const curve = createSvgEl('path', {
       d: `M ${startX} ${startY} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${endX} ${endY}`,
       class: `drift-curve${isNew ? ' animate-draw' : ''}${state.playingCardId === branch.card.id ? ' active-path' : ''}`,
-      'data-parent-id': parentCard.id
+      'data-parent-id': parentCard.id,
+      'data-child-id': branch.card.id
     });
     if (isNew) curve.style.animationDelay = `${i * 80}ms`;
     edgesLayer.appendChild(curve);
@@ -1641,6 +1858,7 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     const lbl = document.createElement('div');
     lbl.className = `edge-label ${branch.edgeClass || ''}`;
     lbl.dataset.parentId = parentCard.id;
+    lbl.dataset.childId = branch.card.id;
     lbl.style.left = `${midX}px`;
     lbl.style.top = `${midY}px`;
     if (isNew) lbl.style.animationDelay = `${i * 80 + 90}ms`;
@@ -1661,7 +1879,7 @@ function renderChildBranches(parentCard, px, py, side, depth, cascadeOriginId, v
     slot.appendChild(buildMusicCardElement(branch.card, { side, slotId: null, depth, isSavedRoot: false, stackCount: 0 }));
     nodesLayer.appendChild(slot);
 
-    renderedCardsMap.set(branch.card.id, { x: cx, y: cy, width: CARD_W, height: CARD_H, side, card: branch.card });
+    renderedCardsMap.set(branch.card.id, { x: cx, y: cy, width: CARD_W, height: CARD_H, side, depth, card: branch.card });
 
     const nextVisited = new Set(visited);
     nextVisited.add(branch.card.id);
