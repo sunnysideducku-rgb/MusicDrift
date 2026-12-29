@@ -395,9 +395,15 @@ window.onYouTubeIframeAPIReady = function () {
           currentCandidateIndex++;
           loadYouTubeVideo(currentCardCandidates[currentCandidateIndex]);
         } else {
-          state.isPlaying = false;
-          playerSourceBadge.textContent = '임베드 제한 → 새 탭';
-          updatePlayingUI();
+          // Try seamless audio preview fallback first; keep ytFloatPlayer visible if no audio preview exists!
+          const curCard = TRACK_BY_ID.get(state.playingCardId) || renderedCardsMap.get(state.playingCardId)?.card;
+          if (curCard) {
+            playAudioPreviewFallback(curCard, '임베드 제한 → 30s 음원 자동 전환', true);
+          } else {
+            state.isPlaying = false;
+            playerSourceBadge.textContent = '임베드 제한 → 새 탭';
+            updatePlayingUI();
+          }
         }
       }
     }
@@ -457,6 +463,94 @@ function fetchDeezerJSONP(url) {
   });
 }
 
+// Apple iTunes Search JSONP helper (supports Korean & Japanese native track names + instant 30s M4A preview!)
+function fetchItunesJSONP(term, country = 'KR') {
+  return new Promise((resolve) => {
+    const cb = 'it_cb_' + Math.random().toString(36).slice(2);
+    const script = document.createElement('script');
+    const timer = setTimeout(() => { cleanup(); resolve(null); }, 5500);
+    function cleanup() {
+      clearTimeout(timer);
+      delete window[cb];
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+    window[cb] = (data) => { cleanup(); resolve(data); };
+    script.onerror = () => { cleanup(); resolve(null); };
+    script.src = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${country}&media=music&entity=song&limit=3&callback=${cb}`;
+    document.body.appendChild(script);
+  });
+}
+
+const KR_ARTIST_ALIAS = {
+  '아일릿': 'ILLIT', '아이브': 'IVE', '에스파': 'aespa', '뉴진스': 'NewJeans',
+  '르세라핌': 'LE SSERAFIM', '트와이스': 'TWICE', '블랙핑크': 'BLACKPINK',
+  '리센느': 'RESCENE', '투모로우바이투게더': 'TOMORROW X TOGETHER', '에이티즈': 'ATEEZ',
+  '세븐틴': 'SEVENTEEN', '방탄소년단': 'BTS', '정국': 'Jung Kook', '아이유': 'IU',
+  '코드 쿤스트': 'CODE KUNST', '식케이': 'Sik-K', '검정치마': 'The Black Skirts',
+  '넬': 'NELL', '베스티': 'BESTie', '키키': 'KiiiKiii', '하츠투하츠': 'Hearts2Hearts',
+  '요네즈 켄시': 'Kenshi Yonezu', '아이묭': 'Aimyon', '요루시카': 'Yorushika'
+};
+
+async function findAudioPreviewUrl(card) {
+  // 1) Direct Deezer ID
+  if (card.deezerId) {
+    const dz = await fetchDeezerJSONP(`https://api.deezer.com/track/${card.deezerId}`);
+    if (dz?.preview) return { url: dz.preview, art: dz.album?.cover_big || null, source: 'Deezer' };
+  }
+  // 2) Apple iTunes JSONP (best for Korean/Japanese native names like "아일릿 체포하겠어"!)
+  const rawArtist = card.artist.split('(')[0].trim();
+  const rawTitle = card.title.split('(')[0].trim();
+  const itCountry = card.country === 'JP' ? 'JP' : 'KR';
+  const itRes = await fetchItunesJSONP(`${rawArtist} ${rawTitle}`, itCountry);
+  const itHit = (itRes?.results || []).find(r => r.previewUrl);
+  if (itHit?.previewUrl) {
+    return {
+      url: itHit.previewUrl,
+      art: itHit.artworkUrl100 ? itHit.artworkUrl100.replace('100x100bb', '600x600bb') : null,
+      source: 'Apple 30s'
+    };
+  }
+  // 3) Deezer search with Korean->English artist alias fallback
+  const mappedArtist = KR_ARTIST_ALIAS[rawArtist] || rawArtist;
+  const dzSearch = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(`${mappedArtist} ${rawTitle}`)}&limit=2`);
+  const dzHit = (dzSearch?.data || []).find(d => d.preview);
+  if (dzHit?.preview) {
+    return { url: dzHit.preview, art: dzHit.album?.cover_big || null, source: 'Deezer 30s' };
+  }
+  return null;
+}
+
+async function playAudioPreviewFallback(card, reasonLabel = '', keepYtOnFail = false) {
+  if (state.playingCardId !== card.id) return false;
+  playerSourceBadge.textContent = '🎧 무광고 음원 불러오는 중...';
+  const hit = await findAudioPreviewUrl(card);
+  if (state.playingCardId !== card.id) return false;
+  if (hit?.url) {
+    ytFloatPlayer.classList.add('hidden-empty');
+    state.playingMode = 'audio';
+    if (hit.art && !card.artwork) playerArt.src = hit.art;
+    try {
+      previewAudio.src = hit.url;
+      previewAudio.load();
+      await previewAudio.play();
+      state.isPlaying = true;
+      playerSourceBadge.textContent = reasonLabel || `🎧 ${hit.source} 재생 중`;
+      updatePlayingUI();
+      return true;
+    } catch {
+      state.isPlaying = false;
+      playerSourceBadge.textContent = '▶ 클릭해서 재생';
+      updatePlayingUI();
+      return true;
+    }
+  }
+  if (!keepYtOnFail) ytFloatPlayer.classList.add('hidden-empty');
+  state.isPlaying = false;
+  playerSourceBadge.textContent = keepYtOnFail ? '임베드 제한 → 새 탭' : '↗ 새 탭에서 YouTube 듣기';
+  updatePlayingUI();
+  return false;
+}
+
 previewAudio.addEventListener('timeupdate', () => {
   if (state.playingMode !== 'audio' || !previewAudio.duration) return;
   progressFill.style.width = `${(previewAudio.currentTime / previewAudio.duration) * 100}%`;
@@ -502,6 +596,11 @@ async function resolveCardMedia(card, allowLiveLookup = true) {
   if (staticDb.byCardId[card.id]?.videoId) {
     state.mediaCache[card.id] = staticDb.byCardId[card.id];
     return staticDb.byCardId[card.id];
+  }
+  if (card.videoId) {
+    const m = { artwork: card.artwork || `https://i.ytimg.com/vi/${card.videoId}/hqdefault.jpg`, duration: card.duration || '', videoId: card.videoId, channel: card.artist, candidates: [] };
+    state.mediaCache[card.id] = m;
+    return m;
   }
 
   // If on localhost with live server, resolve YouTube MV on demand
@@ -1189,40 +1288,15 @@ async function playCardMedia(card) {
     return;
   }
 
-  // MODE B: 🎧 Ad-Free Fast 30s Preview (Deezer JSONP — zero YouTube ads!)
+  // MODE B: 🎧 Ad-Free Fast 30s Preview (iTunes + Deezer JSONP — zero YouTube ads!)
   if (state.preferredPlayMode === 'preview') {
     ytFloatPlayer.classList.add('hidden-empty');
-    playerSourceBadge.textContent = '무광고 30s 불러오는 중...';
-    let dzTrack = null;
-    if (card.deezerId) {
-      dzTrack = await fetchDeezerJSONP(`https://api.deezer.com/track/${card.deezerId}`);
-    }
-    if (!dzTrack?.preview) {
-      const qClean = `${card.artist.split('(')[0].trim()} ${card.title.split('(')[0].trim()}`;
-      const dzSearch = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(qClean)}&limit=1`);
-      dzTrack = dzSearch?.data?.[0] || null;
-    }
-    if (state.playingCardId !== card.id) return;
-    if (dzTrack?.preview) {
-      state.playingMode = 'audio';
-      if (dzTrack.album?.cover_big && !card.artwork) playerArt.src = dzTrack.album.cover_big;
-      try {
-        previewAudio.src = dzTrack.preview;
-        previewAudio.load();
-        await previewAudio.play();
-        state.isPlaying = true;
-        playerSourceBadge.textContent = '🎧 무광고 30s 재생 중';
-      } catch {
-        state.isPlaying = false;
-        playerSourceBadge.textContent = '▶ 클릭해서 재생';
-      }
-      updatePlayingUI();
-      return;
-    }
+    const ok = await playAudioPreviewFallback(card, '🎧 무광고 30s 재생 중');
+    if (ok || state.playingCardId !== card.id) return;
     showToast('이 곡은 30초 미리듣기가 없어 인앱 YouTube로 재생합니다.');
   }
 
-  // MODE C (Default): ▶ In-App YouTube MV Embed + automatic Deezer 30s fallback
+  // MODE C (Default): ▶ In-App YouTube MV Embed + automatic iTunes/Deezer 30s fallback
   playerSourceBadge.textContent = 'YouTube 불러오는 중...';
   const media = await resolveCardMedia(card, true);
   if (state.playingCardId !== card.id) return;
@@ -1239,39 +1313,9 @@ async function playCardMedia(card) {
     return;
   }
 
-  // Fallback to Deezer 30s preview if no YouTube videoId on static host
+  // Fallback to iTunes/Deezer 30s preview if no YouTube videoId on static host
   ytFloatPlayer.classList.add('hidden-empty');
-  let dzTrack = null;
-  if (card.deezerId) {
-    dzTrack = await fetchDeezerJSONP(`https://api.deezer.com/track/${card.deezerId}`);
-  }
-  if (!dzTrack?.preview) {
-    const qClean = `${card.artist.split('(')[0].trim()} ${card.title.split('(')[0].trim()}`;
-    const dzSearch = await fetchDeezerJSONP(`https://api.deezer.com/search?q=${encodeURIComponent(qClean)}&limit=1`);
-    dzTrack = dzSearch?.data?.[0] || null;
-  }
-
-  if (state.playingCardId !== card.id) return;
-
-  if (dzTrack?.preview) {
-    state.playingMode = 'audio';
-    if (dzTrack.album?.cover_big && !card.artwork) playerArt.src = dzTrack.album.cover_big;
-    try {
-      previewAudio.src = dzTrack.preview;
-      previewAudio.load();
-      await previewAudio.play();
-      state.isPlaying = true;
-      playerSourceBadge.textContent = '🎧 무광고 30s 재생 중';
-    } catch {
-      state.isPlaying = false;
-      playerSourceBadge.textContent = '▶ 클릭해서 재생';
-    }
-  } else {
-    state.isPlaying = false;
-    playerSourceBadge.textContent = '↗ 새 탭에서 YouTube 듣기';
-  }
-  updatePlayingUI();
-  applyFocusSpotlightClasses();
+  await playAudioPreviewFallback(card);
 }
 
 function updatePlayingUI() {
