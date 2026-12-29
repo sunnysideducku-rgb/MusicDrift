@@ -69,7 +69,7 @@ const state = {
   macroFilter: 'all',               // 'all' | 'chart' | 'kpop' | 'jband' | 'anime'
   activeSlotId: null,
   activeCatFilter: 'all',
-  expandedMonthYears: new Set([2026]),
+  expandedMonthYears: new Set(),
   stackIndex: {},
   lastPlayedSlotCard: {},
   savedSpurs: {},
@@ -164,10 +164,24 @@ function buildErasFromCatalog() {
     else byYear.get(t.year).right.push(t);
   });
 
+  // Sort each year's tracks so curated landmarks lead the Year overview (avoiding repeating 🔥 지금 차트's #1 card right below it!)
+  const sortYearTracks = (arr) => arr.sort((a, b) => {
+    const aCur = a.isCurated ? 0 : 1;
+    const bCur = b.isCurated ? 0 : 1;
+    if (aCur !== bCur) return aCur - bCur;
+    const ar = a.liveChartRank || 999;
+    const br = b.liveChartRank || 999;
+    if (ar !== br) return ar - br;
+    return (b.month || 6) - (a.month || 6);
+  });
+
   const sortedYears = Array.from(byYear.keys()).sort((a, b) => b - a);
 
-  ERAS = sortedYears.map((yr, idx) => {
+  const yearEras = sortedYears.map((yr) => {
     const bucket = byYear.get(yr);
+    sortYearTracks(bucket.left);
+    sortYearTracks(bucket.right);
+
     const monthSet = new Set();
     bucket.left.forEach(c => monthSet.add(c.month || 6));
     bucket.right.forEach(c => monthSet.add(c.month || 6));
@@ -193,12 +207,51 @@ function buildErasFromCatalog() {
       year: yr,
       label: String(yr),
       sub,
-      isNow: yr === 2026 || idx === 0,
+      isNow: false,
       leftStack: bucket.left.length ? { slotId: `stack-kr-${yr}`, title: `🇰🇷 ${yr} 한국 (${bucket.left.length}곡)`, side: 'left', cards: bucket.left } : null,
       rightStack: bucket.right.length ? { slotId: `stack-jp-${yr}`, title: `🇯🇵 ${yr} 일본 (${bucket.right.length}곡)`, side: 'right', cards: bucket.right } : null,
       monthRows
     };
   });
+
+  // Top-most "🔥 지금 차트 (2026.12)" node — actual live charting Top 100 KR & JP tracks right now!
+  const liveKR = filtered
+    .filter(t => t.country === 'KR' && t.liveChartRank)
+    .sort((a, b) => a.liveChartRank - b.liveChartRank);
+  const liveJP = filtered
+    .filter(t => t.country === 'JP' && t.liveChartRank)
+    .sort((a, b) => a.liveChartRank - b.liveChartRank);
+
+  // Put recent 2026 hits (like 아일릿 체포하겠어!) right at the very front of 지금 차트, keeping retro chart-climbers right behind
+  const prioritizeRecentChart = (arr) => arr.slice().sort((a, b) => {
+    const aRecent = a.year >= 2025 ? 0 : 1;
+    const bRecent = b.year >= 2025 ? 0 : 1;
+    if (aRecent !== bRecent) return aRecent - bRecent;
+    return (a.liveChartRank || 999) - (b.liveChartRank || 999);
+  });
+
+  const liveKRSorted = prioritizeRecentChart(liveKR);
+  const liveJPSorted = prioritizeRecentChart(liveJP);
+
+  if (liveKRSorted.length || liveJPSorted.length) {
+    ERAS = [
+      {
+        id: 'now-chart',
+        year: 2026,
+        isLiveChart: true,
+        isNow: true,
+        label: '🔥 지금 차트',
+        sub: `2026.12 실시간 인기 (한국 ${liveKRSorted.length}곡 · 일본 ${liveJPSorted.length}곡)`,
+        leftStack: liveKRSorted.length ? { slotId: 'stack-kr-now', title: `🔥 지금 한국 차트 (${liveKRSorted.length}곡)`, side: 'left', cards: liveKRSorted } : null,
+        rightStack: liveJPSorted.length ? { slotId: 'stack-jp-now', title: `🔥 지금 일본 차트 (${liveJPSorted.length}곡)`, side: 'right', cards: liveJPSorted } : null,
+        monthRows: []
+      },
+      ...yearEras
+    ];
+  } else {
+    if (yearEras[0]) yearEras[0].isNow = true;
+    ERAS = yearEras;
+  }
 }
 
 function updateMacroCounts() {
@@ -1804,18 +1857,19 @@ function renderWorld(cascadeOriginId = null) {
     spineNode.id = era.id;
     spineNode.style.left = `${SPINE_X}px`;
     spineNode.style.top = `${layout.headerY}px`;
-    spineNode.title = isMonthsOpen ? '클릭해서 월별 접기' : '클릭해서 월 단위로 펼치기';
+    const hasMonths = !era.isLiveChart && (era.monthRows || []).length > 0;
+    spineNode.title = era.isLiveChart ? '2026년 12월 실시간 차트 (한국/일본)' : (isMonthsOpen ? '클릭해서 월별 접기' : '클릭해서 월 단위로 펼치기');
     spineNode.innerHTML = `
       <div class="spine-dot"></div>
       <div class="spine-year-tag">
         <div class="spine-year">${era.label}</div>
         <div class="spine-era-sub">${era.sub}</div>
-        <div class="month-toggle-chip">${isMonthsOpen ? '▴ 월별 접기' : `▾ 월별 (${era.monthRows.length}개월)`}</div>
+        ${hasMonths ? `<div class="month-toggle-chip">${isMonthsOpen ? '▴ 월별 접기' : `▾ 월별 (${era.monthRows.length}개월)`}</div>` : '<div class="month-toggle-chip">실시간 차트 TOP 100</div>'}
       </div>
     `;
     spineNode.addEventListener('click', (e) => {
       e.stopPropagation();
-      toggleYearMonths(era);
+      if (hasMonths) toggleYearMonths(era);
     });
     nodesLayer.appendChild(spineNode);
 
@@ -2412,10 +2466,11 @@ document.querySelectorAll('.macro-btn').forEach(btn => {
 });
 
 function jumpToYear(yearNum) {
-  if (!ERAS.length) return;
+  const yearEras = ERAS.filter(e => !e.isLiveChart);
+  if (!yearEras.length) return;
   clearFocusStateOnly();
-  let closest = ERAS[0];
-  ERAS.forEach(era => {
+  let closest = yearEras[0];
+  yearEras.forEach(era => {
     if (Math.abs(era.year - yearNum) < Math.abs(closest.year - yearNum)) closest = era;
   });
   document.querySelectorAll('.era-btn').forEach(b => b.classList.toggle('active', b.dataset.era === closest.id));
@@ -2431,7 +2486,22 @@ function jumpToYear(yearNum) {
 }
 
 document.querySelectorAll('.era-btn').forEach(btn => {
-  btn.addEventListener('click', () => jumpToYear(Number(btn.dataset.era.replace('y-', ''))));
+  btn.addEventListener('click', () => {
+    if (btn.dataset.era === 'now-chart') {
+      document.querySelectorAll('.era-btn').forEach(b => b.classList.toggle('active', b === btn));
+      clearFocusStateOnly();
+      const firstEra = ERAS[0];
+      if (firstEra) {
+        state.activeSlotId = (firstEra.leftStack || firstEra.rightStack).slotId;
+        state.activeCatFilter = 'all';
+        renderFloatingStrip();
+        const pos = eraYPositions.get(firstEra.id);
+        if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY, getOverviewScale());
+      }
+      return;
+    }
+    jumpToYear(Number(btn.dataset.era.replace('y-', '')));
+  });
 });
 
 jumpYearInput.addEventListener('keydown', (e) => {
@@ -2447,15 +2517,15 @@ document.getElementById('btnResetAll').addEventListener('click', () => {
   state.savedSpurs = {};
   state.lastPlayedSlotCard = {};
   state.dynamicBranches = {};
-  state.expandedMonthYears = new Set([2026]);
+  state.expandedMonthYears = new Set();
   clearFocusStateOnly();
   renderWorld();
   renderFloatingStrip();
   if (ERAS.length) {
     const pos = eraYPositions.get(ERAS[0].id);
-    if (pos) smoothPanToWorldPoint(SPINE_X, pos.headerY + 120, getOverviewScale());
+    if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY + 40, getOverviewScale());
   }
-  showToast('모든 가지를 접고 2026년 12월(현재)로 돌아왔어요.');
+  showToast('모든 가지를 접고 🔥 지금 차트(2026.12)로 돌아왔어요.');
 });
 
 const btnThemeToggle = document.getElementById('btnThemeToggle');
@@ -2607,20 +2677,21 @@ async function boot() {
   updateMacroCounts();
   buildErasFromCatalog();
 
-  // Start at 2026.12 (monthly expanded) with IRIS OUT first branch open!
-  state.activeSlotId = 'stack-jp-2026-m12';
-  state.expandedIds.add('jp26-kenshi-iris');
-  const irisCard = TRACK_BY_ID.get('jp26-kenshi-iris');
-  if (irisCard) state.lastPlayedSlotCard['stack-jp-2026-m12'] = irisCard;
+  // Start at "🔥 지금 차트" (actual Dec 2026 live KR/JP Top charts — ILLIT, aespa, Mrs. GREEN APPLE, etc.!)
+  const topEra = ERAS[0];
+  if (topEra) {
+    const startStack = topEra.leftStack || topEra.rightStack;
+    if (startStack) state.activeSlotId = startStack.slotId;
+  }
 
   renderWorld();
   renderFloatingStrip();
 
   requestAnimationFrame(() => {
-    const pos = eraYPositions.get('y-2026') || (ERAS[0] && eraYPositions.get(ERAS[0].id));
+    const pos = ERAS[0] && eraYPositions.get(ERAS[0].id);
     const vw = viewport.clientWidth;
     state.scale = vw < 1200 ? 0.68 : 0.78;
-    if (pos) smoothPanToWorldPoint(SPINE_X + 165, pos.headerY + 195, state.scale);
+    if (pos) smoothPanToWorldPoint(SPINE_X, pos.centerY + 40, state.scale);
   });
 }
 
