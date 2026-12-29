@@ -456,8 +456,46 @@ function getAllKnownVideoIds() {
 }
 
 // =========================================================================
-// 4. YOUTUBE BACKEND + EMBEDDED MINI-PLAYER
+// 4. STATIC PRE-WARMED YOUTUBE DB + LIVE API FALLBACK + EMBEDDED MINI-PLAYER
 // =========================================================================
+let staticDb = { byCardId: {}, relatedByVideoId: {}, flatPool: [] };
+let staticDbPromise = (async () => {
+  try {
+    const res = await fetch('./static_yt_db.json');
+    if (res.ok) {
+      const data = await res.json();
+      staticDb.byCardId = data.byCardId || {};
+      staticDb.relatedByVideoId = data.relatedByVideoId || {};
+      // Build deduplicated flat pool of all 600+ real YouTube tracks for deep static traversal & search
+      const seen = new Set();
+      const pool = [];
+      Object.values(staticDb.byCardId).forEach(entry => {
+        (entry.candidates || []).forEach(c => {
+          if (c.videoId && !seen.has(c.videoId)) {
+            seen.add(c.videoId);
+            pool.push({ ...c, edgeLabel: '연관 음악 추천', edgeClass: 'mint', genreHint: null });
+          }
+        });
+      });
+      Object.values(staticDb.relatedByVideoId).forEach(list => {
+        (list || []).forEach(c => {
+          if (c.videoId && !seen.has(c.videoId)) {
+            seen.add(c.videoId);
+            pool.push(c);
+          }
+        });
+      });
+      staticDb.flatPool = pool;
+      // Hydrate state.mediaCache immediately so all 150 cards have instant MV thumbnails!
+      Object.entries(staticDb.byCardId).forEach(([cid, m]) => {
+        if (!state.mediaCache[cid]) state.mediaCache[cid] = m;
+      });
+      renderWorld();
+      renderFloatingStrip();
+    }
+  } catch {}
+})();
+
 let ytPlayer = null;
 let pendingVideoId = null;
 let currentCardCandidates = [];
@@ -554,11 +592,31 @@ document.getElementById('btnYtSize').addEventListener('click', () => ytFloatPlay
 
 async function searchYouTubeBackend(query, limit = 6) {
   try {
-    const res = await fetch(`/api/yt?q=${encodeURIComponent(query)}&limit=${limit}`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data.items) ? data.items : [];
-  } catch { return []; }
+    const res = await fetch(`./api/yt?q=${encodeURIComponent(query)}&limit=${limit}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.items) && data.items.length > 0) return data.items;
+    }
+  } catch {}
+
+  // Static GitHub Pages fallback: search across all pre-warmed YouTube videos in staticDb.flatPool
+  await staticDbPromise;
+  const qLower = query.trim().toLowerCase();
+  const tokens = qLower.split(/\s+/).filter(Boolean);
+  if (!tokens.length || !staticDb.flatPool.length) return [];
+  const scored = staticDb.flatPool
+    .map(item => {
+      const hay = `${item.title || ''} ${item.channel || ''}`.toLowerCase();
+      let score = 0;
+      tokens.forEach(tok => { if (hay.includes(tok)) score += 2; });
+      if (hay.includes(qLower)) score += 4;
+      return { item, score };
+    })
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(x => x.item);
+  return scored;
 }
 
 async function resolveCardMedia(card) {
@@ -566,6 +624,12 @@ async function resolveCardMedia(card) {
   if (card.prefetchedMedia && card.prefetchedMedia.videoId) {
     state.mediaCache[card.id] = card.prefetchedMedia;
     return card.prefetchedMedia;
+  }
+
+  await staticDbPromise;
+  if (staticDb.byCardId[card.id]?.videoId) {
+    state.mediaCache[card.id] = staticDb.byCardId[card.id];
+    return staticDb.byCardId[card.id];
   }
 
   const lsKey = 'md_yt_v3_' + card.id;
@@ -676,8 +740,10 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
   const offset = reroll ? prevOffset + 3 : prevOffset;
   state.dynamicOffsets[card.id] = offset;
 
-  const exclude = getAllKnownVideoIds().filter(id => id !== media.videoId).slice(0, 60).join(',');
-  const url = `/api/yt-related?v=${encodeURIComponent(media.videoId)}&artist=${encodeURIComponent(card.artist)}&title=${encodeURIComponent(card.title)}&channel=${encodeURIComponent(media.channel || '')}&exclude=${encodeURIComponent(exclude)}&count=3&offset=${offset}`;
+  const excludeIds = getAllKnownVideoIds().filter(id => id !== media.videoId);
+  const excludeSet = new Set([media.videoId, ...excludeIds]);
+  const exclude = excludeIds.slice(0, 60).join(',');
+  const url = `./api/yt-related?v=${encodeURIComponent(media.videoId)}&artist=${encodeURIComponent(card.artist)}&title=${encodeURIComponent(card.title)}&channel=${encodeURIComponent(media.channel || '')}&exclude=${encodeURIComponent(exclude)}&count=3&offset=${offset}`;
 
   let items = [];
   try {
@@ -687,6 +753,41 @@ async function sproutNextDepthCards(card, side, depth, reroll = false) {
       items = Array.isArray(data.items) ? data.items : [];
     }
   } catch {}
+
+  // Static GitHub Pages fallback: traverse pre-warmed real YouTube related graph + curated pool!
+  if (!items.length) {
+    await staticDbPromise;
+    const direct = (staticDb.relatedByVideoId[media.videoId] || []).filter(x => !excludeSet.has(x.videoId));
+    if (direct.length >= 2) {
+      for (let i = 0; i < direct.length && items.length < 3; i++) {
+        items.push(direct[(offset + i) % direct.length]);
+      }
+    } else {
+      // Deep-depth traversal (depth 3, 4, 5 ...): match same artist/channel/keywords in flatPool!
+      const artistKey = (card.artist || '').split('(')[0].trim().toLowerCase();
+      const chanKey = (media.channel || '').replace(/\s*-\s*topic/i, '').trim().toLowerCase();
+      const isJp = card.country === 'JP' || /[ぁ-んァ-ヶ一-龯]/.test(card.title + card.artist);
+      const candidates = staticDb.flatPool.filter(x => !excludeSet.has(x.videoId));
+
+      const ranked = candidates
+        .map(x => {
+          const hay = `${x.title || ''} ${x.channel || ''}`.toLowerCase();
+          let s = Math.random() * 1.5;
+          if (artistKey.length >= 2 && hay.includes(artistKey)) s += 10;
+          if (chanKey.length >= 2 && hay.includes(chanKey)) s += 8;
+          const xIsJp = /[ぁ-んァ-ヶ一-龯]/.test(x.title || '');
+          if (xIsJp === isJp) s += 3;
+          if (x.genreHint && mapHintToSubCategory(x.genreHint, '') === card.genreGroup) s += 4;
+          return { x, s };
+        })
+        .sort((a, b) => b.s - a.s);
+
+      for (let i = 0; i < ranked.length && items.length < 3; i++) {
+        const picked = ranked[(offset + i) % ranked.length].x;
+        if (!items.some(y => y.videoId === picked.videoId)) items.push(picked);
+      }
+    }
+  }
 
   state.loadingBranchIds.delete(card.id);
 

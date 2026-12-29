@@ -239,7 +239,7 @@ async function searchYouTube(query, limit = 6) {
 
   const p = enqueueFetch(async () => {
     const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-    const res = await fetch(url, { headers: YT_HEADERS });
+    const res = await fetch(url, { headers: YT_HEADERS, signal: AbortSignal.timeout(7000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const html = await res.text();
     const videos = extractVideosFromSearchHtml(html, 10);
@@ -265,7 +265,8 @@ async function fetchRelatedYouTube(videoId, artist = '', title = '', channel = '
     let raw = [];
     try {
       const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
-        headers: YT_HEADERS
+        headers: YT_HEADERS,
+        signal: AbortSignal.timeout(7000)
       });
       if (res.ok) {
         const html = await res.text();
