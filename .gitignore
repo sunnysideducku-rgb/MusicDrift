@@ -1,0 +1,6 @@
+yt_cache.json
+yt_related_cache.json
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
